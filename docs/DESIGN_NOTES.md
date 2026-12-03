@@ -245,7 +245,16 @@ decision someone might otherwise undo.
   transcript (search, `get_meeting` over MCP, the `lines` count in
   `speakers`) kept the fragments. Now consecutive segments by one speaker
   are saved as one line (`meeting::lines`) until someone else speaks, a
-  pause over 2 s, the first sentence end after 30 s, or 60 s. Word times
+  pause over 2.5 s, the first sentence end after 30 s, or 60 s. The
+  fragments are Whisper's own: on the first 15 minutes of AMI ES2004a as
+  call audio, its segments had a median of 1.0 s and 5 words, the
+  long-pause cut added 18 of 319 lines and telling speakers apart 12. They
+  were longer while one person presented the agenda (7–11 words) and
+  short once it became a discussion (4–6), which is the "long blocks,
+  then fragments" in the report. Joined, 331 lines became 82, and lines of
+  three words or fewer that aren't a reply between someone else's lines
+  went from 46% to 1.2% (5.4% with a 2 s pause, 2.5% with 3 s); line
+  confusion against AMI's reference stayed at 3.0% (2.9% joined). Word times
   stay with the line in memory, for splitting by speaker. The library
   doesn't store them, so a search result opens at the start of its line,
   up to about 30 s before the match. `transcript.json` keeps the raw
