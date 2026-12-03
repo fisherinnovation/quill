@@ -272,5 +272,11 @@ halves (`split_halves.py`, then `make_cut_mix.py`: 6 and 10 people with
 
 Speakers with 10–30 s were 0.73–0.90 alike to their own voice (median
 0.83) and at most 0.46 to anyone else's. Quill now matches them at 0.75.
-The 28-meeting set above (strangers, merged speakers) still needs a re-run
-with `--learn-min-speech 30 --min-speech 10`: the AMI mirror was down.
+On the meetings above (27 of the 28: EN2002d didn't download), with
+`--learn-min-speech 30 --min-speech 10,30`, the change names no one wrong:
+14 wrong names of all given either way, none on a speaker who is mostly
+one person (all are speakers diarization merged from two people), and no
+stranger named. In these 4-person meetings speakers with 10–30 s are
+mostly such merged scraps (median 0.39 to their own voice, at most 0.56 to
+anyone else's), so it adds little there: about 2 points of every known
+person named (83.3% at 30 s and 0.70; 84.6% with 10 s at 0.75).

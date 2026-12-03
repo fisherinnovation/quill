@@ -1412,9 +1412,12 @@ On the Meetings page, a day with two or more meetings that have notes gets
   the second halves, with long turns and with turns cut to 3 s): such
   speakers were 0.73–0.90 alike to their own voice and at most 0.46 to
   anyone else's; matching down to 10 s named 92% of known people who
-  appeared (75% at 30 s alone), with no wrong names. The 28-meeting AMI
-  set (with strangers and diarization's merged speakers) wasn't available
-  to re-run here; run it before relying on 0.75 further.
+  appeared (75% at 30 s alone), with no wrong names. On the 28-meeting
+  AMI set (27: one didn't download), with strangers and diarization's
+  merged speakers, it added no wrong name (14 either way, all on merged
+  speakers) and no stranger, and about 2 points of people named: there,
+  speakers with 10–30 s are mostly merged scraps (median 0.39 to their own
+  voice, at most 0.56 to anyone else's), which 0.75 leaves alone.
 - **Full names (#105).** A name the notes suggest for a speaker
   ("over to you, Dana") is a first name, and two 1:1 titles led with one.
   When exactly one name in the vocabulary or among the people named
