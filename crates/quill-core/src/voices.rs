@@ -314,8 +314,9 @@ impl Library {
     /// whose voices match someone named in another meeting since `since`
     /// by a suggestion the user hasn't confirmed: a new person the notes
     /// named in an all-hands, on a 1:1 with the user an hour later. Voices
-    /// are matched as known voices are ([`MatchOptions::default`]: as
-    /// similar, with as much speech on both sides). The names stay
+    /// are matched as known voices are ([`MatchOptions::default`]), and a
+    /// suggestion needs as much speech behind it as a known voice
+    /// ([`MIN_SPEECH_TO_REMEMBER_MS`]). The names stay
     /// suggestions, and nothing is learned from them. Names that are known
     /// voices are left to recognition, names already in this meeting are
     /// skipped, and a suggestion this made is never matched in turn, so a
@@ -974,7 +975,7 @@ mod tests {
         let enough = meeting(&lib, &[call("Speaker 1", voice(2, 60_000))]);
         lib.suggest_speaker_name(&enough, "Speaker 1", "Dana")
             .unwrap();
-        let brief = meeting(&lib, &[call("Speaker 1", voice(2, 10_000))]);
+        let brief = meeting(&lib, &[call("Speaker 1", voice(2, 8000))]);
         assert_eq!(lib.suggest_by_voice(&brief, MODEL, since).unwrap(), 0);
     }
 }

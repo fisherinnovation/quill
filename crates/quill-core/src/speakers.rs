@@ -486,10 +486,7 @@ mod tests {
                 speech_ms: 60_000,
             },
         };
-        let options = MatchOptions {
-            min_similarity: 0.6,
-            min_speech_ms: 1000,
-        };
+        let options = MatchOptions::new(0.6, 1000);
         let labelled = label_and_recognize(&segments, &analysis(), None, &[priya], &options);
         let names: Vec<_> = labelled
             .segments
@@ -507,10 +504,7 @@ mod tests {
         assert!(recognized.similarity > 0.99);
 
         // Not enough speech behind the voice: nobody is named.
-        let cautious = MatchOptions {
-            min_speech_ms: 10_000,
-            ..options
-        };
+        let cautious = MatchOptions::new(0.6, 10_000);
         let priya = KnownVoice {
             id: 7,
             name: "Priya".into(),

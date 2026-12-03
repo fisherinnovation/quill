@@ -266,6 +266,7 @@ pub async fn summarize(
     let responses = || answers.iter().map(|a| &a.response);
     let (markdown, named) = without_speakers(&notes_of(last));
     pairs.extend(named);
+    let markdown = full_name_in_title(&markdown, vocabulary);
     let markdown = if prompts.unconfirmed {
         mark_unconfirmed(&markdown, &unconfirmed)
     } else {
@@ -295,6 +296,27 @@ pub async fn summarize(
         speakers,
         you_as: you.map(str::to_string),
     })
+}
+
+/// `notes` with a title that leads with a first name or surname alone
+/// ("# Dana — Q4 plan — 2026-12-01", as a 1:1's does) giving the full name
+/// when exactly one of `names` fits ([`crate::vocabulary::full_name`]):
+/// two 1:1 titles had only the other person's first name (#105). Only the
+/// part before the first " — ", and only when it's one word.
+fn full_name_in_title(notes: &str, names: &[String]) -> String {
+    let Some(title) = notes.strip_prefix("# ") else {
+        return notes.to_string();
+    };
+    let Some((who, rest)) = title.split_once(" \u{2014} ") else {
+        return notes.to_string();
+    };
+    if who.contains('\n') {
+        return notes.to_string();
+    }
+    match crate::vocabulary::full_name(who, names) {
+        Some(full) => format!("# {full} \u{2014} {rest}"),
+        None => notes.to_string(),
+    }
 }
 
 /// `notes` without the `<speakers>` block the prompts ask for after them
@@ -412,9 +434,21 @@ fn checked_names(
                             && said(before)
                     }))
         });
-        if shown && !named.iter().any(|n| n.label == label) {
-            named.push(SpeakerName { label, name });
+        if !shown || named.iter().any(|n| n.label == label) {
+            continue;
         }
+        // "Dana" said on the call, Dana Ruiz the only Dana listed: suggested
+        // in full, unless that's someone else's label already (#105).
+        let name = match crate::vocabulary::full_name(&name, &listed) {
+            Some(full)
+                if !labels.iter().any(|l| l.eq_ignore_ascii_case(&full))
+                    && !named.iter().any(|n| n.name.eq_ignore_ascii_case(&full)) =>
+            {
+                full
+            }
+            _ => name,
+        };
+        named.push(SpeakerName { label, name });
     }
     named
 }
@@ -1211,6 +1245,32 @@ mod tests {
     }
 
     #[test]
+    fn a_title_led_by_a_first_name_gives_the_full_name() {
+        let names = [
+            "Dana Ruiz".to_string(),
+            "Sam Lee".to_string(),
+            "Sam Ortiz".to_string(),
+        ];
+        let titled = |notes: &str| full_name_in_title(notes, &names);
+        assert_eq!(
+            titled("# Dana — Q4 hiring plan — 2026-12-01\n\n## TL;DR\n- Dana agreed."),
+            "# Dana Ruiz — Q4 hiring plan — 2026-12-01\n\n## TL;DR\n- Dana agreed."
+        );
+        assert_eq!(titled("# Ruiz — 2026-12-01"), "# Dana Ruiz — 2026-12-01");
+        for unchanged in [
+            "# Dana Ruiz — Q4 hiring plan — 2026-12-01",
+            "# Sam — weekly sync — 2026-12-01", // two Sams (#104)
+            "# Leadership sync — 2026-12-01",
+            "# Mike — roadmap — 2026-12-01",
+            "## TL;DR\n- Dana — agreed",
+            "# Dana",
+            "",
+        ] {
+            assert_eq!(titled(unchanged), unchanged);
+        }
+    }
+
+    #[test]
     fn names_stand_only_where_the_transcript_shows_them() {
         let turn = |start_s: u64, speaker: &str, text: &str| Segment {
             start_ms: start_s * 1000,
@@ -1235,11 +1295,21 @@ mod tests {
                 .map(|n| (n.label, n.name))
                 .collect()
         };
-        // Handed the floor by name, and saying who they are.
+        // Handed the floor by name, and saying who they are. "Dana" is
+        // short for the only Dana listed (#105); no Sam is listed.
         assert_eq!(
             named(vec![pair("Speaker 1", "Dana"), pair("Speaker 2", "Sam")]),
-            [pair("Speaker 1", "Dana"), pair("Speaker 2", "Sam")]
+            [pair("Speaker 1", "Dana Ortiz"), pair("Speaker 2", "Sam")]
         );
+        // With two Danas listed (#104), or the full name someone else's
+        // label already, it stays a first name.
+        let two_danas = ["Dana Ortiz".to_string(), "Dana Lee".to_string()];
+        let first_only = checked_names(vec![pair("Speaker 1", "Dana")], &turns, &two_danas);
+        assert_eq!(first_only[0].name, "Dana");
+        let mut taken = turns.to_vec();
+        taken[4].speaker = Some("Dana Ortiz".into());
+        let first_only = checked_names(vec![pair("Speaker 1", "Dana")], &taken, &vocabulary);
+        assert_eq!(first_only[0].name, "Dana");
         // A full name from the names and terms, with only the first name
         // said.
         assert_eq!(
@@ -1264,7 +1334,7 @@ mod tests {
         assert!(named(vec![pair("Speaker 1", "Dana"), pair("Speaker 1", "Sam")]).is_empty());
         assert_eq!(
             named(vec![pair("Speaker 1", "Dana"), pair("Speaker 1", "Dana")]),
-            [pair("Speaker 1", "Dana")]
+            [pair("Speaker 1", "Dana Ortiz")]
         );
     }
 

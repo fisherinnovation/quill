@@ -12,6 +12,8 @@ The test audio is not committed; the scripts rebuild it into `data/`
 | `make_tts_meeting.py ten_people.txt data/ten_people_call --codec` | A 5-minute, 10-person call read by macOS voices, through Opus 24 kbit/s. Very uneven participation; two short overlapping interjections. |
 | `fetch_ami.sh` | Three AMI test meetings (ES2004a, IS1009a, TS3003a): real, spontaneous 4-person meetings, headset mix. CC BY 4.0. References from pyannote's AMI setup. |
 | `make_mix.py data/ami_mix10 data/ami_ES2004a data/ami_IS1009a data/ami_TS3003a --speakers 10 --codec` | A 10-person "call" stitched from real clean turns of 10 of the 12 AMI speakers, through Opus. Three people say only 4–5 s in total. |
+| `split_halves.py data data/halves` | The three AMI meetings in halves: the first to learn voices from, the second to build calls from, for `quill-cli voices eval` when no other session of the same people is at hand. |
+| `make_cut_mix.py data/halves/test/short10 data/halves/src/*_h2 --speakers 10 --minutes 8 --max-turn 3` | A call from those halves: each person's speech with everyone else's cut out, optionally in turns of at most 3 s, through Opus. |
 | `make_solo.py data data/solo` | Twelve one-voice calls, the call side of a 1:1: each AMI person's speech with everyone else's cut out, through Opus. Each should be one speaker. |
 | `make_tts_meeting.py handoffs.txt data/handoffs --codec` | A 90-second, 2-person call with no pause at each change of speaker: one-word answers, replies as the question ends, finishing each other's sentences. Windows voices (on macOS, add `--voice Zira=Samantha --voice David=Daniel`). |
 
@@ -249,3 +251,26 @@ named small clusters everywhere.
 - **Caveat:** AMI's sessions of one group were recorded in the same room
   with the same headsets, so real calls (different microphones, days and
   connections) will match less often. That's the safe direction.
+
+### People with short turns in big calls (#105, December 2026)
+
+Voices are learned from 30 s or more, and were matched only with 30 s
+behind the speaker too. In a big call, someone with short turns has less.
+`--learn-min-speech 30` keeps learning at 30 s while `--min-speech` sets
+what's matched; the last column is the share of every known person who
+appeared (whatever they said) named right. Learned from the first half of
+ES2004a, IS1009a and TS3003a; heard in four calls built from the second
+halves (`split_halves.py`, then `make_cut_mix.py`: 6 and 10 people with
+`--seed 5` and `3`, whole turns and `--max-turn 3`, 8 minutes), through Opus:
+
+| Matched from | At 0.70: named right / wrong | Every known person named |
+|---|---|---|
+| 30 s | 100% / 0% | 75.0% |
+| 20 s | 100% / 0% | 91.7% |
+| 10 s | 100% / 0% | 100% |
+| 10 s, at 0.75 | 91.7% / 0% | 91.7% |
+
+Speakers with 10–30 s were 0.73–0.90 alike to their own voice (median
+0.83) and at most 0.46 to anyone else's. Quill now matches them at 0.75.
+The 28-meeting set above (strangers, merged speakers) still needs a re-run
+with `--learn-min-speech 30 --min-speech 10`: the AMI mirror was down.
