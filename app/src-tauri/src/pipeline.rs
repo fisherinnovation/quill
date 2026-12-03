@@ -525,8 +525,21 @@ async fn run(app: &AppHandle, id: &str, steps: Steps, job: &Arc<Job>) -> Result<
 fn save_labelled(app: &AppHandle, id: &str, labelled: &speakers::Labelled) -> Result<(), String> {
     let state = app.state::<AppState>();
     let library = &state.library;
+    let mut lines = meeting::lines(&labelled.segments);
+    // Meeting transcription isn't primed with the vocabulary, so acronyms
+    // in it come out as other letters (#102).
+    let vocabulary = lock(&state.settings).dictation.vocabulary.clone();
+    let respelled = quill_core::vocabulary::spell_acronyms_in(&mut lines, &vocabulary);
+    if respelled > 0 {
+        // A count only: what was said stays out of the logs.
+        tracing::info!(
+            meeting_id = id,
+            respelled,
+            "acronyms spelled as in the vocabulary"
+        );
+    }
     library
-        .save_transcript(id, &meeting::lines(&labelled.segments))
+        .save_transcript(id, &lines)
         .map_err(|e| e.to_string())?;
     // Only costs recognising this meeting's people later; not worth failing
     // the transcript over.

@@ -121,6 +121,183 @@ fn close(a: &str, b: &str) -> bool {
     a[0] == b[0] && a.len().abs_diff(b.len()) <= allowed && edits(&a, &b) <= allowed
 }
 
+/// Shortest acronym that capitals a letter off are taken for: a letter off
+/// a three-letter one is often another one (CEO, CFO).
+const ACRONYM_MIN_LEN: usize = 4;
+
+/// `text` with letters plainly meant as an acronym in the vocabulary
+/// written as that acronym (#102). Speech recognition hears an acronym as
+/// other letters ("BSCM" or "FCM" for BFCM) or spells it out ("B.F.C.M.",
+/// "B F C M"), and meeting transcription isn't primed with the vocabulary
+/// the way dictation is. Letters are taken for an acronym when they're
+/// spelled out exactly, or written together in capitals, at least three,
+/// one letter off it (changed, dropped or added) and off no other acronym
+/// listed. Left alone: words in lower case ("safe" for SAFE is the notes
+/// model's call), acronyms under [`ACRONYM_MIN_LEN`] letters, and anything
+/// the vocabulary lists itself, so "GDP" stays when both it and GDPR are
+/// listed.
+pub fn spell_acronyms(text: &str, vocabulary: &[String]) -> String {
+    let terms = terms(vocabulary);
+    let acronyms: Vec<Vec<char>> = terms
+        .iter()
+        .filter(|t| is_acronym(t))
+        .map(|t| t.chars().collect())
+        .collect();
+    if acronyms.is_empty() {
+        return text.to_string();
+    }
+    let listed: Vec<String> = terms.iter().map(|t| t.to_uppercase()).collect();
+    // The acronym `letters` were meant as, if it's plainly one.
+    let meant = |letters: &str, spelled_out: bool| -> Option<String> {
+        let heard: Vec<char> = letters.chars().collect();
+        if let Some(exact) = acronyms.iter().find(|a| **a == heard) {
+            return Some(exact.iter().collect());
+        }
+        if spelled_out || heard.len() < 3 || listed.iter().any(|t| t == letters) {
+            return None;
+        }
+        let mut fits = acronyms.iter().filter(|a| edits(&heard, a) <= 1);
+        match (fits.next(), fits.next()) {
+            (Some(acronym), None) => Some(acronym.iter().collect()),
+            _ => None,
+        }
+    };
+
+    let spans = word_spans(text);
+    let word = |k: usize| &text[spans[k].0..spans[k].1];
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    let mut k = 0;
+    while k < spans.len() {
+        // Spelled out with spaces: "B F C M", "B. F. C. M."
+        let run = (k..spans.len())
+            .take_while(|&j| single_letter(word(j)).is_some())
+            .count();
+        if run >= 2 {
+            let letters: String = (k..k + run)
+                .filter_map(|j| single_letter(word(j)))
+                .collect();
+            if let Some(acronym) = meant(&letters, true) {
+                let (lead, _, _) = parts(word(k));
+                let (_, _, trail) = parts(word(k + run - 1));
+                out.push_str(&text[copied..spans[k].0]);
+                out.push_str(lead);
+                out.push_str(&acronym);
+                out.push_str(trail);
+                copied = spans[k + run - 1].1;
+                k += run;
+                continue;
+            }
+        }
+        let (lead, core, trail) = parts(word(k));
+        if let Some((letters, suffix, spelled_out)) = acronym_letters(core)
+            && let Some(acronym) = meant(&letters, spelled_out)
+            && acronym != core
+        {
+            out.push_str(&text[copied..spans[k].0]);
+            out.push_str(lead);
+            out.push_str(&acronym);
+            out.push_str(suffix);
+            out.push_str(trail);
+            copied = spans[k].1;
+        }
+        k += 1;
+    }
+    out.push_str(&text[copied..]);
+    out
+}
+
+/// [`spell_acronyms`] on each line's text. How many lines changed.
+pub fn spell_acronyms_in(segments: &mut [quill_stt::Segment], vocabulary: &[String]) -> usize {
+    let mut changed = 0;
+    for s in segments {
+        let spelled = spell_acronyms(&s.text, vocabulary);
+        if spelled != s.text {
+            s.text = spelled;
+            changed += 1;
+        }
+    }
+    changed
+}
+
+/// A term in capitals, one word of at least [`ACRONYM_MIN_LEN`] letters
+/// and digits ("BFCM", "GDPR", "P2PE"), at least two of them letters.
+fn is_acronym(term: &str) -> bool {
+    term.chars().count() >= ACRONYM_MIN_LEN
+        && term.chars().all(|c| c.is_uppercase() || c.is_ascii_digit())
+        && term.chars().filter(|c| c.is_uppercase()).count() >= 2
+}
+
+/// Byte ranges of the words of `text`, as split by whitespace.
+fn word_spans(text: &str) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut start = None;
+    for (i, c) in text.char_indices() {
+        match (c.is_whitespace(), start) {
+            (true, Some(s)) => {
+                spans.push((s, i));
+                start = None;
+            }
+            (false, None) => start = Some(i),
+            _ => {}
+        }
+    }
+    if let Some(s) = start {
+        spans.push((s, text.len()));
+    }
+    spans
+}
+
+/// A word as what comes before its first letter or digit, the rest up to
+/// its last one, and what follows: `"(BSCM),"` is `"("`, `"BSCM"`, `"),"`.
+fn parts(word: &str) -> (&str, &str, &str) {
+    let Some(start) = word.find(char::is_alphanumeric) else {
+        return (word, "", "");
+    };
+    let end = word
+        .char_indices()
+        .rev()
+        .find(|(_, c)| c.is_alphanumeric())
+        .map_or(start, |(i, c)| i + c.len_utf8());
+    (&word[..start], &word[start..end], &word[end..])
+}
+
+/// The capital letter a word is, alone or with punctuation ("B", "B.").
+fn single_letter(word: &str) -> Option<char> {
+    let mut letters = parts(word).1.chars();
+    match (letters.next(), letters.next()) {
+        (Some(c), None) if c.is_uppercase() => Some(c),
+        _ => None,
+    }
+}
+
+/// The letters of a word's `core` (see [`parts`]) if it could be an
+/// acronym: in capitals ("BSCM", or "BSCM's" and "BSCMs" with what follows
+/// in `.1`), or spelled with dots ("B.F.C.M", `.2` true). `None` for
+/// anything else.
+fn acronym_letters(core: &str) -> Option<(String, &str, bool)> {
+    let capitals = |s: &str| {
+        s.chars().all(|c| c.is_uppercase() || c.is_ascii_digit())
+            && s.chars().filter(|c| c.is_uppercase()).count() >= 2
+    };
+    let dotted: Vec<&str> = core.split('.').collect();
+    if dotted.len() >= 2
+        && dotted
+            .iter()
+            .all(|p| p.chars().count() == 1 && p.chars().all(char::is_uppercase))
+    {
+        return Some((dotted.concat(), "", true));
+    }
+    for suffix in ["'s", "\u{2019}s", "s", ""] {
+        if let Some(stem) = core.strip_suffix(suffix)
+            && capitals(stem)
+        {
+            return Some((stem.to_string(), &core[stem.len()..], false));
+        }
+    }
+    None
+}
+
 /// Levenshtein distance: letters inserted, deleted or changed.
 fn edits(a: &[char], b: &[char]) -> usize {
     let mut row: Vec<usize> = (0..=b.len()).collect();
@@ -238,6 +415,83 @@ mod tests {
         assert_eq!(e("kitten", "sitting"), 3);
         assert_eq!(e("", "abc"), 3);
         assert_eq!(e("same", "same"), 0);
+    }
+
+    #[test]
+    fn acronyms_heard_as_other_letters_take_the_vocabulary_spelling() {
+        // #102: a holiday-sales acronym heard as two other letter
+        // combinations across meetings.
+        let words = list(&["BFCM", "Quill", "Dana Ruiz"]);
+        let spelled = |text: &str| spell_acronyms(text, &words);
+        assert_eq!(
+            spelled("Our BSCM numbers look good, and FCM planning starts Monday."),
+            "Our BFCM numbers look good, and BFCM planning starts Monday."
+        );
+        // One letter added, and with punctuation or a possessive around it.
+        assert_eq!(spelled("(BFFCM)"), "(BFCM)");
+        assert_eq!(spelled("BSCM's target, BSCMs?"), "BFCM's target, BFCMs?");
+        // Spelled out letter by letter.
+        assert_eq!(spelled("ahead of B.F.C.M. we"), "ahead of BFCM. we");
+        assert_eq!(spelled("for B F C M, right?"), "for BFCM, right?");
+        assert_eq!(spelled("so B. F. C. M. is"), "so BFCM. is");
+        // Right already, or nothing like it.
+        let unchanged = [
+            "BFCM went well.",
+            "We spoke to the CEO about the API.",
+            "bscm in lower case is a word's call to make",
+            "Bscm",
+            "FC and BF are too short",
+            "I B M spelled out isn't listed",
+            "",
+        ];
+        for text in unchanged {
+            assert_eq!(spelled(text), text);
+        }
+        // Spacing between words is kept.
+        assert_eq!(spelled("a  BSCM\tb"), "a  BFCM\tb");
+    }
+
+    #[test]
+    fn letters_close_to_two_acronyms_or_listed_themselves_stay() {
+        // A letter off both: which one was meant isn't plain.
+        let words = list(&["BFCM", "BFCX"]);
+        assert_eq!(spell_acronyms("BFCA sales", &words), "BFCA sales");
+        // Listed itself: GDP isn't GDPR misheard.
+        let words = list(&["GDPR", "GDP"]);
+        assert_eq!(spell_acronyms("GDP and GDPR", &words), "GDP and GDPR");
+        assert_eq!(
+            spell_acronyms("GDP and GDPR", &list(&["GDPR"])),
+            "GDPR and GDPR"
+        );
+        // Three-letter acronyms are too close to others to correct to.
+        let words = list(&["CFO", "SAFE"]);
+        assert_eq!(
+            spell_acronyms("the CEO said it's safe", &words),
+            "the CEO said it's safe"
+        );
+    }
+
+    #[test]
+    fn lines_with_acronyms_are_counted() {
+        let mut lines = vec![
+            quill_stt::Segment {
+                start_ms: 0,
+                end_ms: 1000,
+                text: "BSCM is close.".into(),
+                speaker: None,
+                words: Vec::new(),
+            },
+            quill_stt::Segment {
+                start_ms: 1000,
+                end_ms: 2000,
+                text: "Yes.".into(),
+                speaker: None,
+                words: Vec::new(),
+            },
+        ];
+        assert_eq!(spell_acronyms_in(&mut lines, &list(&["BFCM"])), 1);
+        assert_eq!(lines[0].text, "BFCM is close.");
+        assert_eq!(spell_acronyms_in(&mut lines, &list(&["BFCM"])), 0);
     }
 
     #[test]
