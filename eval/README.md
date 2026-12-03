@@ -28,8 +28,17 @@
     Marguerite Feeney (said as "Marguerite" and "feeny"), Dan Okafor (said
     as "Okafor"), RIF, 2027 and 2025, and list the "Dan" drafting the
     business case under "Unresolved names" (Dan Ruiz or Dan Okafor).
+  - `first-day-unconfirmed.json`: a written 1:1 on a new person's first
+    day, where the user never says their name and Quill suggested it by
+    voice (`first-day-unconfirmed.unconfirmed.txt`). The notes should name
+    Tomás Herrera in the title, write "Tomás Herrera (unconfirmed)" once,
+    give him the laptop and onboarding-doc items, give the access request
+    and the intro with Wei to the user, and never write "the other
+    participant".
   - A case's vocabulary, as **Settings → Dictation → Words** would give it,
-    goes in `<case>.vocabulary.txt` next to it, one term per line.
+    goes in `<case>.vocabulary.txt` next to it, one term per line. Names
+    Quill suggested and the user hasn't confirmed go in
+    `<case>.unconfirmed.txt`, the same way.
 - `results/` holds harness outputs: `eval.sqlite` (every run), and per run a
   folder with `leaderboard.md`, `review.md` (summaries side by side with
   scores) and `results.csv`. Everything in it is gitignored.

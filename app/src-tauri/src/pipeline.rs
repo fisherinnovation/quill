@@ -472,18 +472,31 @@ async fn run(app: &AppHandle, id: &str, steps: Steps, job: &Arc<Job>) -> Result<
             tracing::warn!("couldn't read the names given on calls: {e}");
             settings.dictation.vocabulary.clone()
         });
+    // Names Quill suggested, which the notes mark as unconfirmed.
+    let unconfirmed: Vec<String> = state
+        .library
+        .meeting_voices(id)
+        .unwrap_or_else(|e| {
+            tracing::warn!(meeting_id = id, "couldn't read the call's voices: {e}");
+            Vec::new()
+        })
+        .into_iter()
+        .filter(|v| v.suggested)
+        .map(|v| v.label)
+        .collect();
+    let you = settings.your_name.as_deref().and_then(summary::your_name);
+    let people = summary::People {
+        vocabulary: &names,
+        you: you.as_deref(),
+        unconfirmed: &unconfirmed,
+    };
     let summary = summary::summarize(
         provider.as_ref(),
         &model,
         &quill_llm::prompts::SUMMARY,
         &detail.segments,
         &date,
-        &names,
-        settings
-            .your_name
-            .as_deref()
-            .and_then(summary::your_name)
-            .as_deref(),
+        &people,
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -507,8 +520,11 @@ async fn run(app: &AppHandle, id: &str, steps: Steps, job: &Arc<Job>) -> Result<
 
 /// Saves a transcript, as lines (`meeting::lines`), and the voices of the
 /// people on the call for recognising them later (`quill_core::voices`).
+/// With **Recognize voices** on, numbered speakers whose voices match a name
+/// suggested in a recent meeting get it as a suggestion.
 fn save_labelled(app: &AppHandle, id: &str, labelled: &speakers::Labelled) -> Result<(), String> {
-    let library = &app.state::<AppState>().library;
+    let state = app.state::<AppState>();
+    let library = &state.library;
     library
         .save_transcript(id, &meeting::lines(&labelled.segments))
         .map_err(|e| e.to_string())?;
@@ -516,6 +532,17 @@ fn save_labelled(app: &AppHandle, id: &str, labelled: &speakers::Labelled) -> Re
     // the transcript over.
     if let Err(e) = library.save_meeting_voices(id, speakers::VOICE_MODEL, &labelled.voices) {
         tracing::warn!(meeting_id = id, "couldn't save the call's voices: {e}");
+        return Ok(());
+    }
+    if labelled.voices.is_empty() || !lock(&state.settings).recognize_voices {
+        return Ok(());
+    }
+    let since = jiff::Timestamp::now() - quill_core::voices::NAMED_RECENTLY;
+    match library.suggest_by_voice(id, speakers::VOICE_MODEL, since) {
+        Ok(0) => {}
+        // A count only: names stay out of the logs.
+        Ok(named) => tracing::info!(meeting_id = id, named, "suggested names by voice"),
+        Err(e) => tracing::warn!(meeting_id = id, "couldn't suggest names by voice: {e}"),
     }
     Ok(())
 }

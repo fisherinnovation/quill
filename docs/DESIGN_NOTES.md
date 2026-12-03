@@ -382,6 +382,37 @@ decision someone might otherwise undo.
   input tokens per request (~$0.0003 a summary). Not yet compared on real
   meetings.
 
+- **summary-v9: unconfirmed names.** From the second feedback round
+  (#106): a new hire's 30-minute 1:1 on their first day stayed "Speaker 1"
+  throughout, so the notes said "the other participant" everywhere, two of
+  three action items had no owner and the title didn't name them, though
+  the notes of an all-hands that morning had suggested their full name.
+  The fix is mostly upstream of the prompt: that voice is now suggested by
+  name in the 1:1 (see Known voices, "Suggested names by voice"), and a
+  full name the notes give stands when only the first name was said, if
+  it's on the names list sent with the notes (`summary::checked_names`
+  had dropped any name with a word nobody said, so "Jordan Ellis" never
+  became a suggestion). v9 is told which labels are names Quill suggested
+  and the user hasn't confirmed (`People::unconfirmed`, from
+  `MeetingVoice::suggested`), and to use them like any other name, in
+  full, in the title and as owners. Asked to write "(unconfirmed)" after
+  the first mention itself, Haiku 5.5 put it in the title in 3 runs of 10
+  and in the body in 5; so v9 is told not to mark them, and Quill does
+  (`summary::mark_unconfirmed`): once, at the first mention below the
+  title, in full even where the notes used the first name, past a
+  possessive when there's another mention, and never in the title.
+  Action items read "**Jordan Ellis** (unconfirmed)" as Jordan Ellis.
+  Fixture: `first-day-unconfirmed.json` (a first-day 1:1 where the user
+  never says the person's name, with `.unconfirmed.txt`; `quill-cli eval`
+  reads it like the vocabulary). Haiku 5.5, 5 runs each: v8 (same
+  transcript, the name as an ordinary label) led the title with it in 4
+  and gave his items to "Tomás" rather than the full name in 3; v9 named
+  him in the title, marked him "(unconfirmed)" exactly once and gave his
+  items to Tomás Herrera in 5 of 5. On `one-on-one-names.json`, v9 wrote
+  the same notes as v8 (Priya named, no "Me"). About 200 more input
+  tokens per request. The real fix to check on real meetings is the voice
+  suggestion; the reporter's aggregate counts will tell.
+
 - **Names the user gave people reach later notes.** The user named a guest
   with an uncommon spelling, and a debrief about them three hours later
   spelled the name as heard, in the title and every section: nothing
@@ -1286,6 +1317,25 @@ On the Meetings page, a day with two or more meetings that have notes gets
   would have started a second voice for the same person. A voice whose
   spelling is already another's name joins it. Past transcripts keep their
   labels.
+- **Suggested names by voice.** A name the notes or an assistant
+  suggested is only a suggestion, so it never became a known voice, and
+  the same person on a 1:1 an hour later stayed "Speaker 1" (#106). Now,
+  after speakers are told apart, each numbered speaker is matched against
+  the voices of names suggested in other meetings in the last 30 days
+  (`NAMED_RECENTLY`, as for names reaching notes) and not confirmed
+  (`Library::suggest_by_voice`). Same matcher and thresholds as known
+  voices: 0.70 and 30 s of speech, on both sides, since 15 s let small
+  mixed clusters match each other. A match is a suggestion too, nothing is
+  learned from it, and it's marked (`suggested_speakers.by_voice`,
+  migration 22) so it's never matched in turn: a wrong match can't spread
+  from meeting to meeting, and rejecting the original stops it. A name
+  that's a known voice is left to recognition; one already in the meeting
+  is skipped. In any meeting, not only 1:1s: the match doesn't depend on
+  who else is on the call. Off with **Recognize voices**. Checked with
+  unit tests only; how often it fires on real calls is for the reporter's
+  counts. The issue's other source, the 1:1's calendar attendee, is left
+  to an assistant that can read the calendar (`rename_speaker`, whose
+  description now says so): Quill has no calendar integration (#60).
 - **Storage:** `known_voices`, `voice_samples` and `meeting_voices` in
   SQLite. `meeting_voices` holds each meeting's people on the call by
   transcript label, kept in step with renames and replaced when speakers are

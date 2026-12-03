@@ -22,11 +22,11 @@
 //! Embeddings are biometric-like data: they stay in the local library, are
 //! never logged, and are deleted with Settings → Known voices.
 
-use quill_diarize::voices::{self as matching, DEFAULT_MIN_SPEECH_MS, Voice};
+use quill_diarize::voices::{self as matching, DEFAULT_MIN_SPEECH_MS, MatchOptions, Voice};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
-use crate::library::{Library, LibraryError};
+use crate::library::{Library, LibraryError, NamedBy};
 use crate::meeting::{ME, OTHERS};
 use crate::speakers::{CallVoice, KnownVoice, rememberable};
 
@@ -308,6 +308,104 @@ impl Library {
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Suggests names for meeting `id`'s numbered speakers ("Speaker 1")
+    /// whose voices match someone named in another meeting since `since`
+    /// by a suggestion the user hasn't confirmed: a new person the notes
+    /// named in an all-hands, on a 1:1 with the user an hour later. Voices
+    /// are matched as known voices are ([`MatchOptions::default`]: as
+    /// similar, with as much speech on both sides). The names stay
+    /// suggestions, and nothing is learned from them. Names that are known
+    /// voices are left to recognition, names already in this meeting are
+    /// skipped, and a suggestion this made is never matched in turn, so a
+    /// wrong match can't spread. Returns how many were named.
+    pub fn suggest_by_voice(
+        &self,
+        id: &str,
+        voice_model: &str,
+        since: jiff::Timestamp,
+    ) -> Result<usize, LibraryError> {
+        let (heard, suggested) = {
+            let conn = self.conn();
+            let mut stmt = conn.prepare(
+                "SELECT label, embedding, speech_ms FROM meeting_voices
+                 WHERE meeting_id = ?1 AND voice_model = ?2 ORDER BY label",
+            )?;
+            let heard: Vec<(String, Voice)> = stmt
+                .query_map(params![id, voice_model], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        voice_from_row(&r.get::<_, Vec<u8>>(1)?, r.get(2)?),
+                    ))
+                })?
+                .collect::<Result<Vec<_>, _>>()?
+                .into_iter()
+                .filter(|(label, _)| label.starts_with("Speaker ") && !rememberable(label))
+                .collect();
+            let mut stmt = conn.prepare(
+                "SELECT m.label, m.embedding, m.speech_ms
+                 FROM meeting_voices m
+                 JOIN suggested_speakers g ON g.meeting_id = m.meeting_id AND g.label = m.label
+                 JOIN meetings t ON t.id = m.meeting_id
+                 WHERE m.meeting_id != ?1 AND m.voice_model = ?2 AND g.by_voice = 0
+                   AND t.started_at >= ?3 AND m.speech_ms >= ?4
+                   AND NOT EXISTS (SELECT 1 FROM known_voices v
+                                   WHERE v.name = m.label AND v.voice_model = m.voice_model)
+                   AND NOT EXISTS (SELECT 1 FROM segments s
+                                   WHERE s.meeting_id = ?1 AND s.speaker = m.label COLLATE NOCASE)
+                 ORDER BY m.label COLLATE NOCASE",
+            )?;
+            let rows = stmt.query_map(
+                params![
+                    id,
+                    voice_model,
+                    since.to_string(),
+                    to_i64(MIN_SPEECH_TO_REMEMBER_MS)
+                ],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        voice_from_row(&r.get::<_, Vec<u8>>(1)?, r.get(2)?),
+                    ))
+                },
+            )?;
+            // One voice per name, the average of its meetings'.
+            let mut grouped: Vec<(String, Vec<Voice>)> = Vec::new();
+            for row in rows {
+                let (name, voice) = row?;
+                if !rememberable(&name) {
+                    continue;
+                }
+                match grouped.last_mut() {
+                    Some((last, samples)) if last.eq_ignore_ascii_case(&name) => {
+                        samples.push(voice);
+                    }
+                    _ => grouped.push((name, vec![voice])),
+                }
+            }
+            let suggested: Vec<(String, Voice)> = grouped
+                .into_iter()
+                .filter_map(|(name, samples)| Some((name, matching::average(&samples)?)))
+                .collect();
+            (heard, suggested)
+        };
+        if heard.is_empty() || suggested.is_empty() {
+            return Ok(0);
+        }
+        let voices: Vec<Voice> = heard.iter().map(|(_, v)| v.clone()).collect();
+        let embeddings: Vec<Vec<f32>> =
+            suggested.iter().map(|(_, v)| v.embedding.clone()).collect();
+        let matches = matching::match_voices(&voices, &embeddings, &MatchOptions::default());
+        let mut named = 0;
+        for ((label, _), m) in heard.iter().zip(matches) {
+            if let Some(m) = m {
+                let name = &suggested[m.known].0;
+                self.rename_speaker_as(id, label, name, false, NamedBy::Voice)?;
+                named += 1;
+            }
+        }
+        Ok(named)
     }
 
     /// The user says an automatic or suggested name is right. With
@@ -783,5 +881,100 @@ mod tests {
         let id = meeting(&lib, &[call("Speaker 1", voice(0, 60_000))]);
         lib.save_transcript(&id, &[seg(0, OTHERS)]).unwrap();
         assert!(lib.meeting_voices(&id).unwrap().is_empty());
+    }
+
+    fn labels(lib: &Library, id: &str) -> Vec<String> {
+        let mut labels: Vec<String> = lib
+            .get(id)
+            .unwrap()
+            .segments
+            .into_iter()
+            .filter_map(|s| s.speaker)
+            .filter(|s| s != ME)
+            .collect();
+        labels.dedup();
+        labels
+    }
+
+    #[test]
+    fn a_voice_suggested_by_name_is_suggested_again_in_later_meetings() {
+        let (lib, _dir) = library();
+        let since = jiff::Timestamp::now() - NAMED_RECENTLY;
+        // The notes of an all-hands named a new person.
+        let all_hands = meeting(&lib, &[call("Speaker 1", voice(0, 60_000))]);
+        lib.suggest_speaker_name(&all_hands, "Speaker 1", "Jordan Ellis")
+            .unwrap();
+
+        // A 1:1 with them later: suggested by voice, the stranger left be.
+        let one_on_one = meeting(
+            &lib,
+            &[
+                call("Speaker 1", voice(1, 60_000)),
+                call("Speaker 2", voice(0, 60_000)),
+            ],
+        );
+        assert_eq!(lib.suggest_by_voice(&one_on_one, MODEL, since).unwrap(), 1);
+        assert_eq!(labels(&lib, &one_on_one), ["Speaker 1", "Jordan Ellis"]);
+        let jordan = lib
+            .meeting_voices(&one_on_one)
+            .unwrap()
+            .into_iter()
+            .find(|v| v.label == "Jordan Ellis")
+            .unwrap();
+        assert!(jordan.suggested && !jordan.remembered);
+        assert_eq!(jordan.undo.as_deref(), Some("Speaker 2"));
+        // Nothing learned, and not a name the user gave.
+        assert!(names(&lib).is_empty());
+        assert!(lib.people_named(since).unwrap().is_empty());
+        // Once is enough: they're named now.
+        assert_eq!(lib.suggest_by_voice(&one_on_one, MODEL, since).unwrap(), 0);
+
+        // Only from suggestions in the window, with the same voice model.
+        let later = meeting(&lib, &[call("Speaker 1", voice(0, 60_000))]);
+        let future = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1);
+        assert_eq!(lib.suggest_by_voice(&later, MODEL, future).unwrap(), 0);
+        assert_eq!(
+            lib.suggest_by_voice(&later, "voice-other", since).unwrap(),
+            0
+        );
+
+        // The user says the all-hands suggestion was wrong: the 1:1's
+        // match, made from it, isn't matched in turn.
+        lib.reject_suggested_speaker(&all_hands, "Jordan Ellis")
+            .unwrap();
+        assert_eq!(lib.suggest_by_voice(&later, MODEL, since).unwrap(), 0);
+        assert_eq!(labels(&lib, &later), ["Speaker 1"]);
+    }
+
+    #[test]
+    fn only_long_unconfirmed_suggestions_are_matched_by_voice() {
+        let (lib, _dir) = library();
+        let since = jiff::Timestamp::now() - NAMED_RECENTLY;
+        // Too little speech behind the suggestion to match it.
+        let short = meeting(&lib, &[call("Speaker 1", voice(0, 10_000))]);
+        lib.suggest_speaker_name(&short, "Speaker 1", "Jordan Ellis")
+            .unwrap();
+        // A known voice is recognition's to name, even where it's still a
+        // suggestion.
+        let suggested = meeting(&lib, &[call("Speaker 1", voice(1, 60_000))]);
+        lib.suggest_speaker_name(&suggested, "Speaker 1", "Priya")
+            .unwrap();
+        let named = meeting(&lib, &[call("Speaker 1", voice(1, 60_000))]);
+        lib.rename_speaker(&named, "Speaker 1", "Priya", true)
+            .unwrap();
+        let id = meeting(
+            &lib,
+            &[
+                call("Speaker 1", voice(0, 60_000)),
+                call("Speaker 2", voice(1, 60_000)),
+            ],
+        );
+        assert_eq!(lib.suggest_by_voice(&id, MODEL, since).unwrap(), 0);
+        // Nor a speaker with too little speech of their own.
+        let enough = meeting(&lib, &[call("Speaker 1", voice(2, 60_000))]);
+        lib.suggest_speaker_name(&enough, "Speaker 1", "Dana")
+            .unwrap();
+        let brief = meeting(&lib, &[call("Speaker 1", voice(2, 10_000))]);
+        assert_eq!(lib.suggest_by_voice(&brief, MODEL, since).unwrap(), 0);
     }
 }

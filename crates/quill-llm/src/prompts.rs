@@ -34,6 +34,10 @@ pub struct SummaryPrompts {
     /// `single`, `chunk` and `reduce` take `you`: how to refer to them in
     /// the notes (see [`you_note`]). From v7.
     pub you: bool,
+    /// Whether `single`, `chunk` and `reduce` take `unconfirmed`: the names
+    /// in the transcript that are Quill's suggestions, which the user hasn't
+    /// confirmed (see [`unconfirmed_note`]). From v9.
+    pub unconfirmed: bool,
 }
 
 // `concat!(env!("CARGO_MANIFEST_DIR"), ...)` builds an absolute path at
@@ -57,6 +61,7 @@ pub const SUMMARY_V1: SummaryPrompts = SummaryPrompts {
     vocabulary: false,
     speaker_names: false,
     you: false,
+    unconfirmed: false,
 };
 
 /// v2: resolves "I/you/we" relative to each speaker (v1 once reversed who
@@ -71,6 +76,7 @@ pub const SUMMARY_V2: SummaryPrompts = SummaryPrompts {
     vocabulary: false,
     speaker_names: false,
     you: false,
+    unconfirmed: false,
 };
 
 /// v3: understands voice-separated speakers ("Speaker 1", …) and names the
@@ -84,6 +90,7 @@ pub const SUMMARY_V3: SummaryPrompts = SummaryPrompts {
     vocabulary: false,
     speaker_names: false,
     you: false,
+    unconfirmed: false,
 };
 
 /// v4: given the user's vocabulary (names and terms speech recognition
@@ -97,6 +104,7 @@ pub const SUMMARY_V4: SummaryPrompts = SummaryPrompts {
     vocabulary: true,
     speaker_names: false,
     you: false,
+    unconfirmed: false,
 };
 
 /// v5: decisions split into decided, direction given and proposed; action
@@ -112,6 +120,7 @@ pub const SUMMARY_V5: SummaryPrompts = SummaryPrompts {
     vocabulary: true,
     speaker_names: false,
     you: false,
+    unconfirmed: false,
 };
 
 /// v6: links a name to a numbered speaker only when they're handed the
@@ -127,6 +136,7 @@ pub const SUMMARY_V6: SummaryPrompts = SummaryPrompts {
     vocabulary: true,
     speaker_names: true,
     you: false,
+    unconfirmed: false,
 };
 
 /// v7: the recorder is labelled "You", so the notes have no "Me" to copy
@@ -142,6 +152,7 @@ pub const SUMMARY_V7: SummaryPrompts = SummaryPrompts {
     vocabulary: true,
     speaker_names: true,
     you: true,
+    unconfirmed: false,
 };
 
 /// v8: faithful to what was said: keeps the cause a speaker stressed, one
@@ -158,15 +169,32 @@ pub const SUMMARY_V8: SummaryPrompts = SummaryPrompts {
     vocabulary: true,
     speaker_names: true,
     you: true,
+    unconfirmed: false,
+};
+
+/// v9: names Quill suggested (matched by voice, or an assistant's) are used
+/// in the notes, the title and as owners, and marked "(unconfirmed)" the
+/// first time, from the `unconfirmed` list.
+pub const SUMMARY_V9: SummaryPrompts = SummaryPrompts {
+    version: "summary-v9",
+    system: prompt!("summary-v9/system.md"),
+    single: prompt!("summary-v9/single.md"),
+    chunk: prompt!("summary-v9/chunk.md"),
+    reduce: prompt!("summary-v9/reduce.md"),
+    vocabulary: true,
+    speaker_names: true,
+    you: true,
+    unconfirmed: true,
 };
 
 /// The version used by default.
-pub const SUMMARY: SummaryPrompts = SUMMARY_V8;
+pub const SUMMARY: SummaryPrompts = SUMMARY_V9;
 
 /// Every summary prompt version this build knows, oldest first. Add new
 /// versions here (keep old ones so evals can compare against them).
 pub const SUMMARY_VERSIONS: &[SummaryPrompts] = &[
     SUMMARY_V1, SUMMARY_V2, SUMMARY_V3, SUMMARY_V4, SUMMARY_V5, SUMMARY_V6, SUMMARY_V7, SUMMARY_V8,
+    SUMMARY_V9,
 ];
 
 /// The `you` value for summary prompts that take one: how the notes refer
@@ -182,6 +210,21 @@ pub fn you_note(name: Option<&str>) -> String {
              send the draft\").\n\n"
         ),
     }
+}
+
+/// The `unconfirmed` value for summary prompts that take one: the speaker
+/// names in the transcript that Quill suggested and the user hasn't
+/// confirmed, as a paragraph ending in a blank line, or empty if there are
+/// none.
+pub fn unconfirmed_note(names: &[String]) -> String {
+    if names.is_empty() {
+        return String::new();
+    }
+    format!(
+        "Unconfirmed names: Quill suggested these for people on the call, and \
+         the recorder hasn't confirmed them yet: {}.\n\n",
+        names.join(", ")
+    )
 }
 
 /// The `vocabulary` value for summary prompts that take one: the user's
@@ -415,6 +458,9 @@ mod tests {
             if p.you {
                 vars.push(("you", "y"));
             }
+            if p.unconfirmed {
+                vars.push(("unconfirmed", "u"));
+            }
             vars
         };
         render(p.system, &[]).unwrap();
@@ -450,6 +496,13 @@ mod tests {
         assert_eq!(vocabulary_note(&[]), "");
         let note = vocabulary_note(&["Prall".into(), "Shrivastava".into()]);
         assert!(note.ends_with(": Prall, Shrivastava.\n\n"), "{note}");
+    }
+
+    #[test]
+    fn unconfirmed_note_lists_names_or_is_empty() {
+        assert_eq!(unconfirmed_note(&[]), "");
+        let note = unconfirmed_note(&["Jordan Ellis".into(), "Dana".into()]);
+        assert!(note.ends_with(": Jordan Ellis, Dana.\n\n"), "{note}");
     }
 
     #[test]
@@ -494,6 +547,7 @@ mod tests {
     fn single_prompt_golden() {
         let vocabulary = vocabulary_note(&["Quill".into(), "OpenRouter".into()]);
         let you = you_note(Some("Sam"));
+        let unconfirmed = unconfirmed_note(&["Jordan Ellis".into()]);
         let rendered = render(
             SUMMARY.single,
             &[
@@ -501,10 +555,11 @@ mod tests {
                 ("duration", "2 min"),
                 (
                     "transcript",
-                    "[00:00] You: Shall we ship Friday?\n[00:04] Others: Yes, Friday works.",
+                    "[00:00] You: Shall we ship Friday?\n[00:04] Jordan Ellis: Yes, Friday works.",
                 ),
                 ("vocabulary", &vocabulary),
                 ("you", &you),
+                ("unconfirmed", &unconfirmed),
             ],
         )
         .unwrap();

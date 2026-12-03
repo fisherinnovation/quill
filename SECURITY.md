@@ -154,13 +154,22 @@ local voice model, not audio, but they can identify a voice, so treat them
 like biometric data: they never leave your computer, are never logged, and
 a known voice is kept until you forget it in Settings → Meetings (deleting
 a meeting doesn't). Your own microphone track is never remembered.
+With Recognize voices on, a person on the call whose voice matches a name
+suggested in another meeting in the last 30 days (by the notes or an AI
+assistant, and not confirmed yet) is given that name as a suggestion too,
+by comparing the two meetings' fingerprints on this computer. Nothing is
+learned from it, and a name suggested this way is never matched against
+in turn.
 When the notes are written, the summary model may also name people on the
 call who were handed the floor by name or said who they are; Quill checks
 the name was said by or just before that person and that every word of it
-was said in the meeting, holds it to letters,
+was said in the meeting or is in your vocabulary (or the names sent with
+it), holds it to letters,
 spaces, hyphens, apostrophes and periods, and shows it in the transcript
 only as a suggestion until you confirm it (✓) or put the speaker's number
-back (✗).
+back (✗). The names in a transcript that are still suggestions are sent
+with it to the summary model, which marks them "(unconfirmed)" in the
+notes.
 Daily summaries are kept in `quill.sqlite`, one per day; since each holds
 its meetings' content, deleting any of that day's meetings deletes it.
 Search (Ctrl+K / ⌘K) keeps a word index in `quill.sqlite` holding a copy

@@ -300,6 +300,7 @@ It's worked out from the transcript on your computer. Word lists are English-fir
 
 - **Recognized names** are marked with a sparkle and a dashed outline on the **Transcript** tab. Click **✓** if it's right: Quill learns their voice from this meeting too. If it's someone else, click the name and type the right one; this meeting's voice is taken away from the wrong person.
 - **Only what you say teaches Quill.** Naming, merging or confirming someone adds this meeting's voice to theirs; a recognized name you haven't confirmed doesn't. People who said less than about 30 seconds aren't remembered, and you're never remembered: your microphone is a track of its own. For a meeting written up before Quill could remember voices, choose **People on the call** first; naming people there then teaches Quill too.
+- **Names suggested elsewhere.** When the notes or an assistant suggested a name for someone (a new person introducing themselves at an all-hands), and their voice matches someone in another meeting within 30 days (a 1:1 with them that afternoon), that speaker gets the name too, as a suggestion. The notes call them by it, marked "(unconfirmed)", until you confirm it. Quill learns nothing from these until you do.
 - **Spelled as in your vocabulary.** If you named someone "Priya Ramaswam" and your vocabulary (**Settings → Dictation → Words**) has "Priya Ramaswamy", Quill uses the vocabulary's spelling from the next meeting on, as the notes do. It only does this for a letter or two off in a surname, or a difference in capitals, when one entry fits.
 - **Settings → Meetings** lists the known voices. Remove one to forget it, or **Forget all voices**. Transcripts keep the names. Turn off **Recognize voices** to stop both recognizing and remembering.
 
@@ -315,7 +316,7 @@ Voices are stored as fingerprints (lists of numbers, not audio) in your library 
 
 **Your action items.** Turn on **Let them tick off action items** and an assistant can mark items done, or undo that: useful when you track your to-dos somewhere else and want Quill to keep up.
 
-**Names on the call.** Turn on **Let them suggest names for speakers** and an assistant can name someone left as Speaker 2 when the transcript shows who it is ("over to you, Dana"), or merge two speakers who are the same person. Its names show on the Transcript tab with a ⚡ and a ✓ to confirm; Quill only learns the voice once you do. It can't rename you or anyone you named. The vocabulary, ticks and suggested names are all assistants can change.
+**Names on the call.** Turn on **Let them suggest names for speakers** and an assistant can name someone left as Speaker 2 when the transcript shows who it is ("over to you, Dana"), or, in a 1:1, from the meeting's calendar event if it can read your calendar, or merge two speakers who are the same person. Its names show on the Transcript tab with a ⚡ and a ✓ to confirm; Quill only learns the voice once you do. It can't rename you or anyone you named. The vocabulary, ticks and suggested names are all assistants can change.
 
 **What's shared.** Whatever the assistant reads goes to that assistant's provider (for Claude, Anthropic), like anything else you show it, so turn this on only if you're happy for your meetings to go there. It reads only when you ask it something. Turning the setting off stops it at once, even mid-conversation.
 

@@ -1,0 +1,15 @@
+[
+  {"start_ms": 0, "end_ms": 5200, "text": "Hey, welcome aboard! How's the first morning been?", "speaker": "Me"},
+  {"start_ms": 5600, "end_ms": 14800, "text": "Good, thanks. A lot of new faces. The all-hands was a nice way to start, everyone was really friendly.", "speaker": "Tomás Herrera"},
+  {"start_ms": 15200, "end_ms": 27900, "text": "Glad to hear it. So the plan for this week is mostly setup and reading. The big thing is getting your laptop and access sorted, because nothing else works until that's done.", "speaker": "Me"},
+  {"start_ms": 28300, "end_ms": 36100, "text": "Right. IT said the laptop is ready to pick up, but I still don't have access to the data warehouse.", "speaker": "Tomás Herrera"},
+  {"start_ms": 36500, "end_ms": 44200, "text": "Okay, I'll file the access request for the warehouse today, it needs a manager to sign off anyway.", "speaker": "Me"},
+  {"start_ms": 44600, "end_ms": 51300, "text": "Great. And I'll pick up the laptop this afternoon and have everything installed by Friday.", "speaker": "Tomás Herrera"},
+  {"start_ms": 51700, "end_ms": 66400, "text": "Perfect. The other thing is the onboarding doc for the pipeline team. It's long, but the first three sections are the ones that matter. Could you read those before our next one-on-one?", "speaker": "Me"},
+  {"start_ms": 66800, "end_ms": 70900, "text": "Sure, I'll read the first three sections before then.", "speaker": "Tomás Herrera"},
+  {"start_ms": 71300, "end_ms": 84600, "text": "Thanks. For your first real project, I'm thinking the nightly export job. It's small, it's well tested, and it touches most of the stack, so it's a good tour.", "speaker": "Me"},
+  {"start_ms": 85000, "end_ms": 96700, "text": "That sounds good. At my last job I mostly did batch jobs like that, so it should feel familiar. Is there someone I can pair with on it?", "speaker": "Tomás Herrera"},
+  {"start_ms": 97100, "end_ms": 106300, "text": "Yes, I'll set up an intro with Wei this week. Wei wrote most of the export job and is happy to pair.", "speaker": "Me"},
+  {"start_ms": 106700, "end_ms": 113900, "text": "Great. Honestly, I'm excited. This is exactly the kind of work I was hoping for.", "speaker": "Tomás Herrera"},
+  {"start_ms": 114300, "end_ms": 120500, "text": "Me too. Ping me any time if you get stuck. Talk Thursday.", "speaker": "Me"}
+]

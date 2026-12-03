@@ -60,6 +60,12 @@ fn parse_item(line: &str) -> Option<Parsed> {
         None => (None, rest),
     };
     let mut notes: Vec<String> = Vec::new();
+    // "**Jordan Ellis** (unconfirmed) — …": a name Quill suggested, not
+    // who asked.
+    let rest = match owner {
+        Some(_) => after_unconfirmed(rest.trim_start_matches(SEPARATORS)),
+        None => rest,
+    };
     // "**Priya** (suggested) — …", or with no owner "(suggested) — …".
     let (rest, suggested_first) = without_suggested(rest.trim_start_matches(SEPARATORS));
     let mut rest = rest.trim_start_matches(SEPARATORS).trim();
@@ -84,6 +90,7 @@ fn parse_item(line: &str) -> Option<Parsed> {
     let (owner, suggested_owner) = match owner {
         Some(o) => {
             let (o, suggested) = without_suggested(&o);
+            let o = without_unconfirmed(o);
             (
                 Some(without_commentary(o, &mut notes).to_string()),
                 suggested,
@@ -105,6 +112,28 @@ fn parse_item(line: &str) -> Option<Parsed> {
         committed: !(suggested_first || suggested_last || suggested_owner),
         source_ms,
     })
+}
+
+/// What the notes put after a name Quill suggested (from summary-v9).
+const UNCONFIRMED: &str = "(unconfirmed)";
+
+/// What follows an owner, without the [`UNCONFIRMED`] that may start it.
+fn after_unconfirmed(rest: &str) -> &str {
+    let t = rest.trim_start();
+    match t.get(..UNCONFIRMED.len()) {
+        Some(m) if m.eq_ignore_ascii_case(UNCONFIRMED) => &t[UNCONFIRMED.len()..],
+        _ => rest,
+    }
+}
+
+/// An owner without the [`UNCONFIRMED`] that may end it.
+fn without_unconfirmed(owner: &str) -> &str {
+    let t = owner.trim_end();
+    let cut = t.len().saturating_sub(UNCONFIRMED.len());
+    match t.get(cut..) {
+        Some(m) if cut > 0 && m.eq_ignore_ascii_case(UNCONFIRMED) => t[..cut].trim_end(),
+        _ => owner,
+    }
 }
 
 /// What separates an item's owner, task and due date.
@@ -774,6 +803,26 @@ mod tests {
         assert_eq!(items[1].due, None);
         assert_eq!(items[1].task, "fix the duplicate `signup_completed` events");
         assert_eq!(items[2].owner.as_deref(), Some("Priya and Dan"));
+    }
+
+    #[test]
+    fn an_unconfirmed_owner_is_the_name_alone() {
+        let items = parse(&notes(
+            "- **Jordan Ellis** (unconfirmed) — set up the laptop — by Friday\n\
+             - **Jordan Ellis (unconfirmed)** (suggested) — read the handbook\n\
+             - **You** — confirm the start date (unconfirmed)\n",
+        ));
+        assert_eq!(items.len(), 3);
+        for item in &items[..2] {
+            assert_eq!(item.owner.as_deref(), Some("Jordan Ellis"));
+            assert_eq!(item.note, None);
+        }
+        assert_eq!(items[0].task, "set up the laptop");
+        assert!(items[0].committed && !items[1].committed);
+        assert_eq!(items[1].task, "read the handbook");
+        // After the task, it's about the task: kept as a note.
+        assert_eq!(items[2].task, "confirm the start date");
+        assert_eq!(items[2].note.as_deref(), Some("unconfirmed"));
     }
 
     #[test]
