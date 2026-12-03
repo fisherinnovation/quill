@@ -505,12 +505,12 @@ async fn run(app: &AppHandle, id: &str, steps: Steps, job: &Arc<Job>) -> Result<
     Ok(())
 }
 
-/// Saves a transcript, and the voices of the people on the call for
-/// recognising them later (`quill_core::voices`).
+/// Saves a transcript, as lines (`meeting::lines`), and the voices of the
+/// people on the call for recognising them later (`quill_core::voices`).
 fn save_labelled(app: &AppHandle, id: &str, labelled: &speakers::Labelled) -> Result<(), String> {
     let library = &app.state::<AppState>().library;
     library
-        .save_transcript(id, &labelled.segments)
+        .save_transcript(id, &meeting::lines(&labelled.segments))
         .map_err(|e| e.to_string())?;
     // Only costs recognising this meeting's people later; not worth failing
     // the transcript over.
