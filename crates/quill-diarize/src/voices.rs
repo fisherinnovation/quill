@@ -31,6 +31,20 @@ pub const DEFAULT_MIN_SIMILARITY: f32 = 0.7;
 /// a "person" that showed up everywhere.
 pub const DEFAULT_MIN_SPEECH_MS: u64 = 30_000;
 
+/// The least speech behind a speaker's voice for it to be matched at all,
+/// at [`DEFAULT_SHORT_SIMILARITY`] below [`DEFAULT_MIN_SPEECH_MS`]. Voices
+/// are still learned only from 30 s or more. In a big call, people with
+/// short turns had 10–30 s of clean speech: a colleague recognised in five
+/// 1:1s went unnamed at an all-hands (#105). On AMI calls of 6 and 10
+/// people, such speakers were 0.73–0.90 alike to their own voice and at
+/// most 0.46 to anyone else's.
+pub const DEFAULT_SHORT_MIN_SPEECH_MS: u64 = 10_000;
+
+/// The similarity a speaker with less than [`DEFAULT_MIN_SPEECH_MS`] must
+/// reach: a little above [`DEFAULT_MIN_SIMILARITY`], since a voice from
+/// less speech is less steady.
+pub const DEFAULT_SHORT_SIMILARITY: f32 = 0.75;
+
 /// One speaker's voice.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Voice {
@@ -89,8 +103,38 @@ pub fn average<'a>(voices: impl IntoIterator<Item = &'a Voice>) -> Option<Voice>
 pub struct MatchOptions {
     /// Least similarity for a match.
     pub min_similarity: f32,
-    /// Least speech behind a speaker's voice for it to be matched.
+    /// Least speech behind a speaker's voice for it to be matched at
+    /// `min_similarity`.
     pub min_speech_ms: u64,
+    /// A speaker with less speech than `min_speech_ms`, but at least this
+    /// much, is matched only at `short_similarity`. Equal to
+    /// `min_speech_ms`, nobody with less is matched.
+    pub short_min_speech_ms: u64,
+    pub short_similarity: f32,
+}
+
+impl MatchOptions {
+    /// Matching only speakers with `min_speech_ms`, at `min_similarity`.
+    pub fn new(min_similarity: f32, min_speech_ms: u64) -> Self {
+        Self {
+            min_similarity,
+            min_speech_ms,
+            short_min_speech_ms: min_speech_ms,
+            short_similarity: min_similarity,
+        }
+    }
+
+    /// The similarity a speaker with `speech_ms` must reach, or `None` if
+    /// they said too little to be matched.
+    fn threshold(&self, speech_ms: u64) -> Option<f32> {
+        if speech_ms >= self.min_speech_ms {
+            Some(self.min_similarity)
+        } else if speech_ms >= self.short_min_speech_ms {
+            Some(self.short_similarity)
+        } else {
+            None
+        }
+    }
 }
 
 impl Default for MatchOptions {
@@ -98,6 +142,8 @@ impl Default for MatchOptions {
         Self {
             min_similarity: DEFAULT_MIN_SIMILARITY,
             min_speech_ms: DEFAULT_MIN_SPEECH_MS,
+            short_min_speech_ms: DEFAULT_SHORT_MIN_SPEECH_MS,
+            short_similarity: DEFAULT_SHORT_SIMILARITY,
         }
     }
 }
@@ -112,7 +158,8 @@ pub struct Match {
 
 /// Matches each speaker to at most one known voice, and each known voice to
 /// at most one speaker: the most similar pair first, then the next, as long
-/// as they clear `options`. Returns one entry per speaker.
+/// as they clear `options` (a stricter similarity for a speaker with less
+/// speech). Returns one entry per speaker.
 pub fn match_voices(
     speakers: &[Voice],
     known: &[Vec<f32>],
@@ -120,12 +167,12 @@ pub fn match_voices(
 ) -> Vec<Option<Match>> {
     let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
     for (s, voice) in speakers.iter().enumerate() {
-        if voice.speech_ms < options.min_speech_ms {
+        let Some(threshold) = options.threshold(voice.speech_ms) else {
             continue;
-        }
+        };
         for (k, embedding) in known.iter().enumerate() {
             let sim = voice.similarity(embedding);
-            if sim >= options.min_similarity {
+            if sim >= threshold {
                 pairs.push((sim, s, k));
             }
         }
@@ -200,15 +247,26 @@ mod tests {
         let known = vec![unit(&[1.0, 0.0])];
         // Cosine 0.5 with known 0.
         let speakers = [voice(&[0.5, 0.866], 60_000)];
-        let strict = MatchOptions {
-            min_similarity: 0.6,
-            min_speech_ms: 0,
-        };
+        let strict = MatchOptions::new(0.6, 0);
         assert_eq!(match_voices(&speakers, &known, &strict), [None]);
-        let lax = MatchOptions {
-            min_similarity: 0.4,
-            ..strict
-        };
+        let lax = MatchOptions::new(0.4, 0);
         assert_eq!(match_voices(&speakers, &known, &lax)[0].unwrap().known, 0);
+    }
+
+    #[test]
+    fn a_speaker_with_less_speech_needs_a_closer_voice() {
+        // #105: someone with short turns in a big call, 20 s of speech.
+        let known = vec![unit(&[1.0, 0.0])];
+        let options = MatchOptions::default();
+        let quiet = |sim: f32, speech_ms| {
+            let speaker = voice(&[sim, (1.0 - sim * sim).sqrt()], speech_ms);
+            match_voices(&[speaker], &known, &options)[0].map(|m| m.known)
+        };
+        assert_eq!(quiet(0.8, 20_000), Some(0));
+        // As alike as a 30 s speaker needs, but with 20 s: not enough.
+        assert_eq!(quiet(0.72, 20_000), None);
+        assert_eq!(quiet(0.72, 40_000), Some(0));
+        // Too little to match at all, however alike.
+        assert_eq!(quiet(0.99, 8000), None);
     }
 }

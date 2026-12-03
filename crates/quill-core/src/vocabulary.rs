@@ -106,6 +106,34 @@ pub fn spelling(name: &str, vocabulary: &[String]) -> Option<String> {
     }
 }
 
+/// The full name in the vocabulary that `name`, a first name or a surname
+/// alone, is short for: "Dana" or "Ruiz" for Dana Ruiz (#105). `None` when
+/// `name` is more than one word or listed on its own, or when no entry or
+/// several fit (two Danas are #104's to tell apart). Only entries that look
+/// like names count (see `crate::speakers::speaker_name`).
+pub fn full_name(name: &str, vocabulary: &[String]) -> Option<String> {
+    let name = clean(name)?;
+    if name.contains(' ') {
+        return None;
+    }
+    let terms = terms(vocabulary);
+    if contains(&terms, &name) {
+        return None;
+    }
+    let mut fits = terms.iter().filter(|term| {
+        let words: Vec<&str> = term.split_whitespace().collect();
+        words.len() >= 2
+            && crate::speakers::speaker_name(term).is_some()
+            && [words[0], words[words.len() - 1]]
+                .iter()
+                .any(|w| w.eq_ignore_ascii_case(&name))
+    });
+    match (fits.next(), fits.next()) {
+        (Some(term), None) => Some(term.clone()),
+        _ => None,
+    }
+}
+
 /// The same word misspelled: starting with the same letter, and at most one
 /// letter off (two for words of seven letters or more). Words under four
 /// letters never are.
@@ -415,6 +443,32 @@ mod tests {
         assert_eq!(e("kitten", "sitting"), 3);
         assert_eq!(e("", "abc"), 3);
         assert_eq!(e("same", "same"), 0);
+    }
+
+    #[test]
+    fn a_first_name_or_surname_alone_is_short_for_one_listed_name() {
+        let words = list(&[
+            "Dana Ruiz",
+            "Priya Ramaswamy",
+            "Sam Lee",
+            "Sam Ortiz",
+            "Kubernetes",
+            "Jordan",
+            "Jordan Ellis",
+            "Q4 Plan",
+        ]);
+        let full = |name: &str| full_name(name, &words);
+        assert_eq!(full("Dana"), Some("Dana Ruiz".into()));
+        assert_eq!(full("dana"), Some("Dana Ruiz".into()));
+        assert_eq!(full("Ramaswamy"), Some("Priya Ramaswamy".into()));
+        // Two Sams (#104), a name listed alone, a full name already, nobody
+        // listed, and terms that aren't names.
+        assert_eq!(full("Sam"), None);
+        assert_eq!(full("Jordan"), None);
+        assert_eq!(full("Dana Ruiz"), None);
+        assert_eq!(full("Mike"), None);
+        assert_eq!(full("Plan"), None);
+        assert_eq!(full(""), None);
     }
 
     #[test]

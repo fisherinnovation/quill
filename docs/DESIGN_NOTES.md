@@ -1401,6 +1401,29 @@ On the Meetings page, a day with two or more meetings that have notes gets
   Details and the full sweep: eval/diarization/README.md. AMI sessions of
   one group share a room and headsets, so real calls will match less often,
   which is the safe direction.
+- **Short turns in big calls (#105).** A colleague recognized in five
+  1:1s went unnamed at an all-hands. In a big call, someone who speaks in
+  short turns has 10–30 s of clean speech behind their voice, under the
+  30 s minimum. That minimum is kept for learning a voice (the 15 s
+  problem above came from voices learned from small clusters), but a
+  speaker with 10–30 s is now matched too, at **0.75**. Measured with
+  `voices eval --learn-min-speech 30` on calls of 6 and 10 AMI people
+  (learned from the first half of each meeting, heard in calls built from
+  the second halves, with long turns and with turns cut to 3 s): such
+  speakers were 0.73–0.90 alike to their own voice and at most 0.46 to
+  anyone else's; matching down to 10 s named 92% of known people who
+  appeared (75% at 30 s alone), with no wrong names. On the 28-meeting
+  AMI set (27: one didn't download), with strangers and diarization's
+  merged speakers, it added no wrong name (14 either way, all on merged
+  speakers) and no stranger, and about 2 points of people named: there,
+  speakers with 10–30 s are mostly merged scraps (median 0.39 to their own
+  voice, at most 0.56 to anyone else's), which 0.75 leaves alone.
+- **Full names (#105).** A name the notes suggest for a speaker
+  ("over to you, Dana") is a first name, and two 1:1 titles led with one.
+  When exactly one name in the vocabulary or among the people named
+  (`names_for_notes`) has that first name or surname
+  (`vocabulary::full_name`), the suggestion and a title that leads with
+  it use the full name. Two that fit are left to #104.
 - **Spelling:** a known voice's name is what the user typed, and a typo
   in it showed up as the label in every meeting it was recognized in, while
   the notes, written with the vocabulary, spelled it right. Before matching,
