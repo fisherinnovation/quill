@@ -211,6 +211,31 @@ decision someone might otherwise undo.
   The lines are sorted by start time after splitting: a cut line's second
   half can start after something the user said over it, and was listed
   before it (issue #62).
+- **Changes of speaker at sentence ends and pauses (#99).** Splitting
+  lines between words put a change wherever diarization's turn boundary
+  fell, which was often a word or two off: "They're in the process" ·
+  "of migrating to the new platform" on two labels, "They do about 40" ·
+  "thousand orders a month". Now the call track's words are read as
+  phrases, cut at sentence ends (from Whisper's punctuation) and silences
+  of 0.3 s (`PAUSE_MS`), across Whisper's segments, and inside a phrase a
+  stretch given to someone else for under 1.5 s (`SLIP_MS`) goes to
+  whoever says most of the phrase, by letters (word times are too rough to
+  weigh by). A longer one stays: someone cut in without a sentence end.
+  On the first 10–15 minutes of AMI ES2004a, IS1009a and TS3003a (4
+  speakers, the same transcripts), changes of speaker within 0.3 s that
+  split a sentence went from 16/12/8 to 2/1/0. Line confusion, the share
+  of speech a line gives to the wrong person, went from 3.0/4.0/2.1% to
+  3.0/3.8/2.5% (2.9% → 3.0% overall). So lines read as whole sentences,
+  but they're no more often right: word by word against AMI's reference,
+  the change fixed 18 words, broke 17 (a real hand-off inside a phrase,
+  with no pause, looks just like a slip), and moved 12 from one wrong
+  person to another. The pause barely mattered (0.2,
+  0.3 and 0.5 s gave the same results); a 2.5 s slip took ES2004a to 3.4%.
+  The scripted hand-off call was unchanged (21 of 23 changes within a
+  word): its one-word answers end sentences. Better turn boundaries
+  (whisper.cpp's DTW word times, or segmentation at a finer step) would
+  be what improves accuracy; this makes the mistakes that remain land on
+  whole phrases.
 - **Lines without words** ("-", "...") are dropped as they're transcribed.
 - **Saved as lines, not Whisper's segments (#100).** Whisper's segments
   are often a phrase or one filler ("right?"), cut again at every 1 s

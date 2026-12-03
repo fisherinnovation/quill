@@ -126,6 +126,24 @@ a line is split where that changes.
   line often share its start time. Good enough to split lines; whisper.cpp's
   DTW timestamps would be better, at a cost in memory.
 
+### Changes at sentence ends (#99, December 2026)
+
+A change of speaker inside a phrase, for under 1.5 s, now goes to whoever
+says most of the phrase (`quill_diarize::label_segments`). Same
+transcripts, `--speakers 4`; "mid-sentence" counts changes within 0.3 s
+where the line before doesn't end a sentence:
+
+| | Line confusion before | After | Mid-sentence changes before | After |
+|---|---|---|---|---|
+| AMI ES2004a | 3.0% | 3.0% | 16 | 2 |
+| AMI IS1009a | 4.0% | 3.8% | 12 | 1 |
+| AMI TS3003a | 2.1% | 2.5% | 8 | 0 |
+| Handoffs (changes within a word) | 21/23 | 21/23 | 0 | 0 |
+
+Word by word against the reference, it fixed 18 words, broke 17 and moved
+12 between two wrong people: lines read as whole sentences, with about the
+same accuracy.
+
 ## Known voices (recognising people across meetings)
 
 `quill-cli voices eval` measures how well Quill recognises people it has

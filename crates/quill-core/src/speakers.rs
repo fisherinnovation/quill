@@ -200,27 +200,23 @@ pub fn label_and_recognize(
 ) -> Labelled {
     let (turns, voices) = analysis.speakers_with_voices(&ClusterOptions::new(speakers));
     // Label the call's lines with the raw speaker index first (named below),
-    // keeping where they are among the user's.
-    let is_others = |s: &Segment| s.speaker.as_deref() == Some(OTHERS);
-    let mut out: Vec<Segment> = Vec::with_capacity(segments.len());
-    let mut theirs: Vec<usize> = Vec::new();
-    for s in segments {
-        if is_others(s) {
-            let from = out.len();
-            out.extend(quill_diarize::label_segments(
-                std::slice::from_ref(s),
-                &turns,
-                |i| i.to_string(),
-            ));
-            theirs.extend(from..out.len());
-        } else {
-            out.push(s.clone());
-        }
-    }
+    // all together, since a phrase can run from one line into the next,
+    // then put them back in time order among the user's. (Stable, as in
+    // `meeting::merge_tracks`.)
+    let (call, mine): (Vec<Segment>, Vec<Segment>) = segments
+        .iter()
+        .cloned()
+        .partition(|s| s.speaker.as_deref() == Some(OTHERS));
+    let mut out = mine;
+    out.extend(quill_diarize::label_segments(&call, &turns, |i| {
+        i.to_string()
+    }));
+    out.sort_by_key(|s| s.start_ms);
+    let raw = |s: &Segment| s.speaker.as_deref().and_then(|l| l.parse::<usize>().ok());
+    let theirs: Vec<usize> = (0..out.len()).filter(|&k| raw(&out[k]).is_some()).collect();
 
     // Speakers in order of first appearance in the transcript, so a voice
     // with no transcribed words doesn't leave a gap ("Speaker 1, 2, 4").
-    let raw = |s: &Segment| s.speaker.as_deref().and_then(|l| l.parse::<usize>().ok());
     let mut order: Vec<usize> = Vec::new();
     for &k in &theirs {
         if let Some(i) = raw(&out[k])
@@ -265,10 +261,6 @@ pub fn label_and_recognize(
             out[k].speaker = Some(call[pos].label.clone());
         }
     }
-    // A split line's later half can start after a line of the user's that
-    // came next: put them back in time order. (Stable, as in
-    // `meeting::merge_tracks`.)
-    out.sort_by_key(|s| s.start_ms);
     Labelled {
         segments: out,
         speakers: order.len(),
