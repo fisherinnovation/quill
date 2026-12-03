@@ -95,6 +95,30 @@ decision someone might otherwise undo.
   pause, so a word or three can land in that speaker's previous line, and
   talk time now reads low. whisper.cpp's DTW timestamps would fix that,
   but it turns flash attention off: measure on Metal before trying.
+- **Speech 2 s apart is transcribed apart when a segment spans it (#101).**
+  Packed, minutes of silence on the mic shrink to 1 s, so faint sounds in
+  them (leftover echo, a cough) sit right before the user's next words,
+  and Whisper's token times put those words on the faint sounds, minutes
+  early and among other people's lines. With faint garbled speech at 0:03
+  and 2:30 and a sentence at 5:57, "Honestly," landed on a faint sound or
+  went missing. Now, where one of Whisper's segments spans a silence of
+  2 s or more, the stretches of speech either side are transcribed again,
+  each on its own (`WhisperTranscriber::apart`). Alone, a faint sound can
+  come out as made-up words ("Thank you.", mean log probability -0.65 to
+  -0.86), so a redone line is dropped when Whisper is unsure of it (below
+  -0.5) and most of its words weren't heard there the first time. Real
+  short replies ("Yeah.", "Got it.") came out at -0.37 and above.
+  Measured on Metal with turbo: the benchmark meeting and four scripted
+  calls with short replies came out the same, with nothing or 2 of 4–6
+  stretches redone (a 2:19 1:1 took 13.2 s instead of 10.8 s); the faint
+  sound cases kept their first words; a call with heavy leftover echo
+  redid every stretch (40 s instead of 26 s). 5 s instead of 2 s redid as
+  many stretches in these calls; 2 s is as early as the issue lets a line
+  come. Tried and dropped: packing long pauses as 3 s (Whisper filled them
+  with the initial prompt, "Let's get started." ×15) and muting the mic
+  where it's 20 dB below the user while the call plays (on moderate echo it
+  left choppy fragments that Whisper looped on). Parakeet is unchanged
+  and unmeasured: its word times come from the model, not interpolated.
 - **Meetings get a punctuated initial prompt** ("Hi, thanks for joining.
   Let's get started."). Whisper copies the style of what it has written,
   and with no prompt a track sometimes came out all lowercase and
