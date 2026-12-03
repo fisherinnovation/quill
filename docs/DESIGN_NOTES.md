@@ -186,11 +186,28 @@ decision someone might otherwise undo.
 - **Clustering:** sherpa-onnx's own clustering (complete linkage, no
   outlier handling) merged real people as soon as a speaker count was
   given. Quill re-clusters embeddings of clean pieces of each turn by
-  centroid distance, and folds groups with under 4 s of speech into the
+  centroid distance, and folds groups with under 8 s of speech into the
   nearest speaker. On a 10-person call (real AMI voices through Opus):
   - without a speaker count, 7 of 10 speakers found, 8.6% confusion; the
     people who said about 5 s were merged into others;
   - with the count, 10 of 10, 5.9% confusion.
+- **Phantom speakers (#103).** In two weeks of real meetings, 20 of 31 had
+  an "Others" label with a few lines, and 4 of 20 two-person calls a
+  second "Speaker" with short lines. The "Others" lines were call lines no
+  diarization turn was within 1 s of: short, quiet words segmentation
+  doesn't hear. They now take the nearest turn's speaker however far
+  (`label_segments`); "Others" stays only when diarization found nobody.
+  The second speakers were one person's odd stretches (a laugh, a bad
+  line) clustered apart: 4.5–10 s of speech, past the old 4 s bar for a
+  person. At 8 s every one folded on twelve one-voice calls built from AMI
+  (4 had two labels) and on the three AMI meetings (5 → 4 speakers in
+  ES2004a, line confusion unchanged). The user chose this knowing the
+  cost: in the 10-person mixes, people who say only a sentence or two
+  (4–9 s) share someone else's label (10 → 6 speakers found, line
+  confusion 8.4% → 12.3% on one), unless the speaker count is given.
+  Nothing else measured separated the two: phantoms and real quiet people
+  were equally far from the nearest bigger group (0.48–0.54). Results in
+  `eval/diarization/README.md`.
 - **Accuracy:** about 18–22% DER on AMI, in line with pyannote's published
   18.8%. Confusion is 4–6%; the rest is segmentation. Tune with
   `eval/diarization` on real audio, not only synthetic voices.
