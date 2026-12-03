@@ -162,7 +162,7 @@ pub async fn summarize(
     let notes = Notes {
         vocabulary: prompts
             .vocabulary
-            .then(|| quill_llm::prompts::vocabulary_note(&crate::vocabulary::terms(vocabulary))),
+            .then(|| quill_llm::prompts::vocabulary_note(&with_notes(vocabulary))),
         you: prompts.you.then(|| quill_llm::prompts::you_note(you)),
         unconfirmed: prompts
             .unconfirmed
@@ -266,7 +266,16 @@ pub async fn summarize(
     let responses = || answers.iter().map(|a| &a.response);
     let (markdown, named) = without_speakers(&notes_of(last));
     pairs.extend(named);
-    let markdown = full_name_in_title(&markdown, vocabulary);
+    // Everyone with a label in the meeting: of two listed people a title's
+    // first name fits, the one on the call is meant (#104).
+    let mut labelled: Vec<&str> = Vec::new();
+    for label in segments.iter().filter_map(|s| s.speaker.as_deref()) {
+        if !labelled.contains(&label) {
+            labelled.push(label);
+        }
+    }
+    let markdown = full_name_in_title(&markdown, vocabulary, people.you, &labelled);
+    let markdown = without_settled_ties(&markdown, people.you);
     let markdown = if prompts.unconfirmed {
         mark_unconfirmed(&markdown, &unconfirmed)
     } else {
@@ -278,7 +287,7 @@ pub async fn summarize(
         tracing::info!(dropped, "left quotes about health out of the notes");
     }
     let speakers = if prompts.speaker_names {
-        checked_names(pairs, segments, vocabulary)
+        checked_names(pairs, segments, vocabulary, people.you)
     } else {
         Vec::new()
     };
@@ -298,12 +307,36 @@ pub async fn summarize(
     })
 }
 
+/// The vocabulary as the notes' prompt lists it: each name or term, with
+/// its note in parentheses if it has one ("Jamie Ortiz (COO)" for "Jamie
+/// Ortiz — COO"), so the model can tell apart people with the same first
+/// name (#104).
+fn with_notes(vocabulary: &[String]) -> Vec<String> {
+    crate::vocabulary::terms(vocabulary)
+        .iter()
+        .map(|t| {
+            let name = crate::vocabulary::spelled(t);
+            match crate::vocabulary::note(t) {
+                Some(note) => format!("{name} ({note})"),
+                None => name.to_string(),
+            }
+        })
+        .collect()
+}
+
 /// `notes` with a title that leads with a first name or surname alone
 /// ("# Dana — Q4 plan — 2026-12-01", as a 1:1's does) giving the full name
-/// when exactly one of `names` fits ([`crate::vocabulary::full_name`]):
-/// two 1:1 titles had only the other person's first name (#105). Only the
-/// part before the first " — ", and only when it's one word.
-fn full_name_in_title(notes: &str, names: &[String]) -> String {
+/// when it's plain who that is (#105): the only one of `names` it fits
+/// ([`crate::vocabulary::full_names`]) that isn't the user (`you`), or,
+/// when several fit, the only one with a label in the meeting
+/// (`labelled`) (#104). Only the part before the first " — ", and only
+/// when it's one word.
+fn full_name_in_title(
+    notes: &str,
+    names: &[String],
+    you: Option<&str>,
+    labelled: &[&str],
+) -> String {
     let Some(title) = notes.strip_prefix("# ") else {
         return notes.to_string();
     };
@@ -313,10 +346,161 @@ fn full_name_in_title(notes: &str, names: &[String]) -> String {
     if who.contains('\n') {
         return notes.to_string();
     }
-    match crate::vocabulary::full_name(who, names) {
+    let fits: Vec<String> = crate::vocabulary::full_names(who, names)
+        .into_iter()
+        .filter(|f| !you.is_some_and(|y| y.trim().eq_ignore_ascii_case(f)))
+        .collect();
+    let full = match fits.as_slice() {
+        [one] => Some(one),
+        _ => {
+            let mut here = fits
+                .iter()
+                .filter(|f| labelled.iter().any(|l| l.eq_ignore_ascii_case(f)));
+            match (here.next(), here.next()) {
+                (Some(one), None) => Some(one),
+                _ => None,
+            }
+        }
+    };
+    match full {
         Some(full) => format!("# {full} \u{2014} {rest}"),
         None => notes.to_string(),
     }
+}
+
+/// `notes` without the user (`you`) among the people a name might be in
+/// an "Unresolved names:" bullet: the user knows who they are, and it came
+/// up whenever someone addressed them (#104). A name left with one person
+/// or none is settled and taken out; a bullet left with no names goes, and
+/// so does a section left with no bullets.
+fn without_settled_ties(notes: &str, you: Option<&str>) -> String {
+    let Some(you) = you.map(str::trim).filter(|y| !y.is_empty()) else {
+        return notes.to_string();
+    };
+    const LEAD: &str = "unresolved names:";
+    let mut lines: Vec<String> = Vec::new();
+    let mut dropped = false;
+    for line in notes.lines() {
+        // ASCII lowercase keeps byte offsets.
+        let Some(at) = line.to_ascii_lowercase().find(LEAD) else {
+            lines.push(line.to_string());
+            continue;
+        };
+        let (mut head, mut body) = line.split_at(at + LEAD.len());
+        if let Some(after) = body.strip_prefix("**") {
+            head = &line[..at + LEAD.len() + 2];
+            body = after;
+        }
+        let (entries, tail) = tie_entries(body);
+        let mut kept: Vec<String> = Vec::new();
+        let mut changed = false;
+        for entry in &entries {
+            match without_you(entry, you) {
+                Some(e) if e == *entry => kept.push(e),
+                Some(e) => {
+                    kept.push(e);
+                    changed = true;
+                }
+                None => changed = true,
+            }
+        }
+        if !changed {
+            lines.push(line.to_string());
+        } else if kept.is_empty() && tail.trim().trim_end_matches('.').is_empty() {
+            dropped = true;
+        } else {
+            let sep = if body.contains(';') { "; " } else { ", " };
+            lines.push(format!("{head} {}{tail}", kept.join(sep)));
+        }
+    }
+    if dropped {
+        lines = without_empty_sections(lines);
+    }
+    let mut out = lines.join("\n");
+    if notes.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+/// An "Unresolved names:" bullet's entries ("Sam [01:07] (Sam Lee or Sam
+/// Ortiz?)"), each up to the parenthesis that closes it, and what follows
+/// the last one.
+fn tie_entries(body: &str) -> (Vec<String>, &str) {
+    let mut entries = Vec::new();
+    let (mut depth, mut from) = (0usize, 0usize);
+    for (i, c) in body.char_indices() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => {
+                depth = depth.saturating_sub(1);
+                if c == ')' && depth == 0 {
+                    let entry = body[from..=i]
+                        .trim_start_matches([',', ';', ' '])
+                        .trim_start_matches("and ")
+                        .trim();
+                    if !entry.is_empty() {
+                        entries.push(entry.to_string());
+                    }
+                    from = i + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    (entries, &body[from..])
+}
+
+/// `entry` ("Jamie [02:10] (Jamie Ortiz or Jamie Lin?)") without `you`
+/// among its people, `None` if that leaves one or none: it's settled.
+fn without_you(entry: &str, you: &str) -> Option<String> {
+    let Some(open) = entry.rfind('(') else {
+        return Some(entry.to_string());
+    };
+    // The name said is the user's own ("Jamie" when the user gave only
+    // their first name).
+    let said = entry[..open].split('[').next().unwrap_or_default().trim();
+    if said.eq_ignore_ascii_case(you) {
+        return None;
+    }
+    let inside = entry[open + 1..].trim_end_matches(')');
+    let people: Vec<&str> = inside
+        .split(" or ")
+        .flat_map(|p| p.split(", "))
+        .map(|p| p.trim().trim_end_matches('?').trim())
+        .filter(|p| !p.is_empty())
+        .collect();
+    let others: Vec<&str> = people
+        .iter()
+        .copied()
+        .filter(|p| !p.eq_ignore_ascii_case(you))
+        .collect();
+    if others.len() == people.len() {
+        return Some(entry.to_string());
+    }
+    (others.len() >= 2).then(|| format!("{}({}?)", &entry[..open], others.join(" or ")))
+}
+
+/// `lines` without a "## " heading that has nothing under it before the
+/// next heading or the end.
+fn without_empty_sections(lines: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        if line.starts_with("## ") {
+            let next = lines[i + 1..].iter().find(|l| !l.trim().is_empty());
+            if next.is_none_or(|l| l.starts_with('#')) {
+                while out.last().is_some_and(|l| l.trim().is_empty()) && next.is_none() {
+                    out.pop();
+                }
+                continue;
+            }
+        }
+        if line.trim().is_empty() && out.last().is_some_and(|l| l.trim().is_empty()) {
+            continue;
+        }
+        out.push(line.clone());
+    }
+    out
 }
 
 /// `notes` without the `<speakers>` block the prompts ask for after them
@@ -372,8 +556,9 @@ fn checked_names(
     pairs: Vec<(String, String)>,
     turns: &[Segment],
     vocabulary: &[String],
+    you: Option<&str>,
 ) -> Vec<SpeakerName> {
-    let listed = crate::vocabulary::terms(vocabulary);
+    let listed = crate::vocabulary::names(vocabulary);
     let labels: Vec<&str> = turns.iter().filter_map(|t| t.speaker.as_deref()).collect();
     let numbered = |label: &str| {
         label
@@ -438,16 +623,14 @@ fn checked_names(
             continue;
         }
         // "Dana" said on the call, Dana Ruiz the only Dana listed: suggested
-        // in full, unless that's someone else's label already (#105).
-        let name = match crate::vocabulary::full_name(&name, &listed) {
-            Some(full)
-                if !labels.iter().any(|l| l.eq_ignore_ascii_case(&full))
-                    && !named.iter().any(|n| n.name.eq_ignore_ascii_case(&full)) =>
-            {
-                full
-            }
-            _ => name,
-        };
+        // in full (#105). Listed people the meeting accounts for already are
+        // ruled out: someone else's label, a name suggested for another, and
+        // the user, so "Jamie" is Jamie Ortiz when Jamie Lin is a label
+        // (#104).
+        let mut ruled_out: Vec<&str> = labels.clone();
+        ruled_out.extend(named.iter().map(|n| n.name.as_str()));
+        ruled_out.extend(you.map(str::trim));
+        let name = crate::vocabulary::full_name(&name, &listed, &ruled_out).unwrap_or(name);
         named.push(SpeakerName { label, name });
     }
     named
@@ -1251,7 +1434,7 @@ mod tests {
             "Sam Lee".to_string(),
             "Sam Ortiz".to_string(),
         ];
-        let titled = |notes: &str| full_name_in_title(notes, &names);
+        let titled = |notes: &str| full_name_in_title(notes, &names, None, &[]);
         assert_eq!(
             titled("# Dana — Q4 hiring plan — 2026-12-01\n\n## TL;DR\n- Dana agreed."),
             "# Dana Ruiz — Q4 hiring plan — 2026-12-01\n\n## TL;DR\n- Dana agreed."
@@ -1268,6 +1451,51 @@ mod tests {
         ] {
             assert_eq!(titled(unchanged), unchanged);
         }
+        // Two Sams, one of them the user or the only one on the call (#104).
+        let sam = "# Sam \u{2014} weekly sync \u{2014} 2026-12-01";
+        let ortiz = "# Sam Ortiz \u{2014} weekly sync \u{2014} 2026-12-01";
+        assert_eq!(full_name_in_title(sam, &names, Some("Sam Lee"), &[]), ortiz);
+        assert_eq!(
+            full_name_in_title(sam, &names, None, &["Me", "Sam Ortiz"]),
+            ortiz
+        );
+        assert_eq!(
+            full_name_in_title(sam, &names, None, &["Sam Lee", "Sam Ortiz"]),
+            sam
+        );
+    }
+
+    #[test]
+    fn the_user_is_never_an_unresolved_name() {
+        // #104: the user was listed whenever someone addressed them.
+        let you = Some("Jamie Ortiz");
+        let notes = "# Launch \u{2014} 2026-12-01\n\n## Open questions / risks\n\
+                     - Unresolved names: Jamie [02:10] (Jamie Ortiz or Jamie Lin?)\n\n\
+                     ## Notable quotes\n- \"Go.\"\n";
+        assert_eq!(
+            without_settled_ties(notes, you),
+            "# Launch \u{2014} 2026-12-01\n\n## Notable quotes\n- \"Go.\"\n"
+        );
+        // Other ties stay; a three-way one loses the user.
+        let notes = "## Open questions / risks\n- Pricing is open [04:00].\n\
+                     - **Unresolved names:** Jamie [02:10] (Jamie Ortiz or Jamie Lin?), \
+                     Sam [05:00] (Sam Lee or Sam Ortiz?); Al [06:00] (Al Ng, Al Ruiz or jamie ortiz?)";
+        assert_eq!(
+            without_settled_ties(notes, you),
+            "## Open questions / risks\n- Pricing is open [04:00].\n\
+             - **Unresolved names:** Sam [05:00] (Sam Lee or Sam Ortiz?); \
+             Al [06:00] (Al Ng or Al Ruiz?)"
+        );
+        // Nothing to do without the user's name or their name in a tie.
+        assert_eq!(without_settled_ties(notes, None), notes);
+        assert_eq!(without_settled_ties(notes, Some("Dana Ruiz")), notes);
+        // A user who gave only their first name.
+        assert_eq!(
+            without_settled_ties(notes, Some("Sam")),
+            "## Open questions / risks\n- Pricing is open [04:00].\n\
+             - **Unresolved names:** Jamie [02:10] (Jamie Ortiz or Jamie Lin?); \
+             Al [06:00] (Al Ng, Al Ruiz or jamie ortiz?)"
+        );
     }
 
     #[test]
@@ -1290,7 +1518,7 @@ mod tests {
         let pair = |l: &str, n: &str| (l.to_string(), n.to_string());
         let vocabulary = ["Dana Ortiz".to_string(), "Alex Kim".to_string()];
         let named = |pairs: Vec<(String, String)>| -> Vec<(String, String)> {
-            checked_names(pairs, &turns, &vocabulary)
+            checked_names(pairs, &turns, &vocabulary, None)
                 .into_iter()
                 .map(|n| (n.label, n.name))
                 .collect()
@@ -1304,12 +1532,23 @@ mod tests {
         // With two Danas listed (#104), or the full name someone else's
         // label already, it stays a first name.
         let two_danas = ["Dana Ortiz".to_string(), "Dana Lee".to_string()];
-        let first_only = checked_names(vec![pair("Speaker 1", "Dana")], &turns, &two_danas);
+        let first_only = checked_names(vec![pair("Speaker 1", "Dana")], &turns, &two_danas, None);
         assert_eq!(first_only[0].name, "Dana");
         let mut taken = turns.to_vec();
         taken[4].speaker = Some("Dana Ortiz".into());
-        let first_only = checked_names(vec![pair("Speaker 1", "Dana")], &taken, &vocabulary);
+        let first_only = checked_names(vec![pair("Speaker 1", "Dana")], &taken, &vocabulary, None);
         assert_eq!(first_only[0].name, "Dana");
+        // Of two Danas, the one recognised by voice, or the user, is ruled
+        // out, so the other is suggested in full (#104).
+        let full = checked_names(vec![pair("Speaker 1", "Dana")], &taken, &two_danas, None);
+        assert_eq!(full[0].name, "Dana Lee");
+        let full = checked_names(
+            vec![pair("Speaker 1", "Dana")],
+            &turns,
+            &two_danas,
+            Some("Dana Lee"),
+        );
+        assert_eq!(full[0].name, "Dana Ortiz");
         // A full name from the names and terms, with only the first name
         // said.
         assert_eq!(

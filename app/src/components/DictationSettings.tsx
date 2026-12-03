@@ -240,14 +240,15 @@ export function DictationSettingsTab({
           <div className="row-label">
             <span>Vocabulary</span>
             <p className="row-hint">
-              Names and terms to spell exactly, one per line. Meeting notes use them too.
+              Names and terms to spell exactly, one per line. Meeting notes use them too. To tell
+              apart two people with one first name, add who each is after a dash: Jamie Ortiz - COO.
               {parakeet && " Parakeet listens out for them as it transcribes."}
             </p>
           </div>
           <ListInput
             key={`vocabulary-${wordsRevision}-${vocabularyRevision}`}
             rows={3}
-            placeholder={"Quill\nOpenRouter"}
+            placeholder={"Quill\nOpenRouter\nJamie Ortiz - COO"}
             value={settings.vocabulary.join("\n")}
             onChange={(text) => update({ vocabulary: lines(text) })}
           />

@@ -72,7 +72,7 @@ pub(crate) fn options(settings: &DictationSettings, context: Option<&str>) -> Tr
         vocabulary: settings
             .vocabulary
             .iter()
-            .map(|t| t.trim().to_string())
+            .map(|t| crate::vocabulary::spelled(t).to_string())
             .filter(|t| !t.is_empty())
             .collect(),
         short_clip: true,
@@ -110,10 +110,11 @@ fn finish(text: &str, settings: &DictationSettings) -> String {
 }
 
 /// Whisper's prompt primes its spelling: listing the terms makes it use them.
+/// Names only: a note after a dash ("Jamie Ortiz — COO") is for the notes.
 fn vocabulary_prompt(vocabulary: &[String]) -> Option<String> {
     let terms: Vec<&str> = vocabulary
         .iter()
-        .map(|t| t.trim())
+        .map(|t| crate::vocabulary::spelled(t))
         .filter(|t| !t.is_empty())
         .collect();
     (!terms.is_empty()).then(|| format!("{}.", terms.join(", ")))
@@ -353,7 +354,7 @@ pub async fn polish(
     let vocabulary = settings
         .vocabulary
         .iter()
-        .map(|t| t.trim())
+        .map(|t| crate::vocabulary::spelled(t))
         .filter(|t| !t.is_empty())
         .collect::<Vec<_>>()
         .join(", ");
@@ -806,6 +807,11 @@ mod tests {
         assert_eq!(
             vocabulary_prompt(&["Quill".into(), " ".into(), "Tauri".into()]),
             Some("Quill, Tauri.".into())
+        );
+        // A note after a dash is for the notes, not for Whisper.
+        assert_eq!(
+            vocabulary_prompt(&["Jamie Ortiz \u{2014} COO".into(), "Mary-Kate".into()]),
+            Some("Jamie Ortiz, Mary-Kate.".into())
         );
     }
 

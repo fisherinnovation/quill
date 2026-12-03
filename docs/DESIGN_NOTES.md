@@ -1423,7 +1423,30 @@ On the Meetings page, a day with two or more meetings that have notes gets
   When exactly one name in the vocabulary or among the people named
   (`names_for_notes`) has that first name or surname
   (`vocabulary::full_name`), the suggestion and a title that leads with
-  it use the full name. Two that fit are left to #104.
+  it use the full name.
+- **Two people with one first name (#104).** "Unresolved names: Jamie
+  (Jamie Ortiz or Jamie Lin?)" came up when the meeting had settled it:
+  Jamie Lin was recognized by voice, so the other speaker called Jamie was
+  Jamie Ortiz; or the user was Jamie Ortiz and was being addressed.
+  - **Ruled out in code.** `vocabulary::full_name` takes who the meeting
+    accounts for already: for a suggested speaker name, every label in the
+    transcript, every other suggestion and the user's name; for a 1:1
+    title, the user, and of several left, the one with a label wins.
+  - **Never the user.** After the notes come back, the user's name is taken
+    out of every "Unresolved names" tie; a tie left with one person or none
+    goes, as does the bullet and an Open questions section left empty
+    (`without_settled_ties`). Done in code because the prompt already
+    names the user and the model still listed them.
+  - **Notes on vocabulary lines.** A line may end with a note after a dash
+    with spaces round it ("Jamie Ortiz — COO", " - " or " – "; "Mary-Kate"
+    stays one name). The notes' prompt lists it as "Jamie Ortiz (COO)" and
+    v9 says the note settles which person is meant. Everything else uses
+    the name alone (`vocabulary::spelled`): Whisper's prompt, Parakeet's
+    hotwords, the clean-up, spelling fixes, acronyms, known voices,
+    duplicates, and removing a term. Adding a name with a note to one
+    without replaces it, so an assistant can annotate an entry.
+  - **Prompt.** v9 (unreleased) also tells the model to rule out a label
+    already taken and the user before listing a tie.
 - **Spelling:** a known voice's name is what the user typed, and a typo
   in it showed up as the label in every meeting it was recognized in, while
   the notes, written with the vocabulary, spelled it right. Before matching,

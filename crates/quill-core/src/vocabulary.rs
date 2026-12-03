@@ -4,6 +4,11 @@
 //! AI assistants may read it and, when the user lets them, add to it or take
 //! terms out (`quill_mcp`).
 //!
+//! A line may end with a short note after a dash saying who or what it is
+//! ("Jamie Ortiz — COO"), so the notes can tell apart two people with the
+//! same first name (#104). Only the notes see it: speech recognition, the
+//! clean-up and every match here use the name alone ([`spelled`]).
+//!
 //! Terms reach an LLM's prompt, so the ones assistants add are held to what
 //! a name or term looks like: one short line.
 
@@ -13,8 +18,45 @@ pub const MAX_TERM_WORDS: usize = 6;
 /// Most terms used, and most an assistant can grow the list to.
 pub const MAX_TERMS: usize = 500;
 
+/// What may come between a name and its note: a dash with spaces around
+/// it ("Jamie Ortiz — COO", "Jamie Ortiz - COO"), so "Mary-Kate" stays one
+/// name.
+const NOTE_SEPARATORS: [&str; 3] = [" \u{2014} ", " \u{2013} ", " - "];
+
+/// The name or term a vocabulary line spells, without its note: "Jamie
+/// Ortiz" for "Jamie Ortiz — COO". Trimmed.
+pub fn spelled(term: &str) -> &str {
+    split_note(term).0
+}
+
+/// The note after a line's name, if it has one: "COO" for "Jamie Ortiz —
+/// COO".
+pub fn note(term: &str) -> Option<&str> {
+    split_note(term).1
+}
+
+fn split_note(term: &str) -> (&str, Option<&str>) {
+    let term = term.trim();
+    let at = NOTE_SEPARATORS
+        .iter()
+        .filter_map(|sep| term.find(sep).map(|i| (i, sep.len())))
+        .min_by_key(|&(i, _)| i);
+    match at {
+        Some((i, len)) => {
+            let (name, rest) = (term[..i].trim(), term[i + len..].trim());
+            if name.is_empty() || rest.is_empty() {
+                (term, None)
+            } else {
+                (name, Some(rest))
+            }
+        }
+        None => (term, None),
+    }
+}
+
 /// A term as stored: spaces collapsed, or `None` if it's empty, longer than
-/// [`MAX_TERM_CHARS`] or [`MAX_TERM_WORDS`], or more than one line.
+/// [`MAX_TERM_CHARS`] or [`MAX_TERM_WORDS`] (its note included), or more
+/// than one line.
 pub fn clean(term: &str) -> Option<String> {
     if term.contains(['\n', '\r']) {
         return None;
@@ -26,8 +68,9 @@ pub fn clean(term: &str) -> Option<String> {
     fits.then_some(term)
 }
 
-/// The terms to use: cleaned, without repeats (ignoring case), at most
-/// [`MAX_TERMS`]. Lines the user typed that aren't terms are skipped.
+/// The terms to use, notes and all: cleaned, without repeats (the same name,
+/// ignoring case), at most [`MAX_TERMS`]. Lines the user typed that aren't
+/// terms are skipped.
 pub fn terms(vocabulary: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for term in vocabulary.iter().filter_map(|t| clean(t)) {
@@ -41,9 +84,18 @@ pub fn terms(vocabulary: &[String]) -> Vec<String> {
     out
 }
 
-/// `vocabulary` with `new` terms added at the end, skipping ones already
-/// there (ignoring case). An error, changing nothing, if one of them isn't
-/// a term or the list would grow past [`MAX_TERMS`].
+/// [`terms`] without their notes: the names and terms alone.
+pub fn names(vocabulary: &[String]) -> Vec<String> {
+    terms(vocabulary)
+        .iter()
+        .map(|t| spelled(t).to_string())
+        .collect()
+}
+
+/// `vocabulary` with `new` terms added at the end, skipping names already
+/// there (ignoring case); a new term with a note replaces the same name
+/// without one, or with another note. An error, changing nothing, if one of
+/// them isn't a term or the list would grow past [`MAX_TERMS`].
 pub fn added(vocabulary: &[String], new: &[String]) -> Result<Vec<String>, String> {
     let mut out = vocabulary.to_vec();
     for term in new {
@@ -53,8 +105,13 @@ pub fn added(vocabulary: &[String], new: &[String]) -> Result<Vec<String>, Strin
                  {MAX_TERM_WORDS} words and {MAX_TERM_CHARS} characters"
             )
         })?;
-        if !contains(&out, &cleaned) {
-            out.push(cleaned);
+        let same = out
+            .iter()
+            .position(|t| spelled(t).eq_ignore_ascii_case(spelled(&cleaned)));
+        match same {
+            Some(i) if note(&cleaned).is_some() => out[i] = cleaned,
+            Some(_) => {}
+            None => out.push(cleaned),
         }
     }
     if out.len() > MAX_TERMS.max(vocabulary.len()) {
@@ -65,7 +122,8 @@ pub fn added(vocabulary: &[String], new: &[String]) -> Result<Vec<String>, Strin
     Ok(out)
 }
 
-/// `vocabulary` without `gone` (ignoring case and extra spaces).
+/// `vocabulary` without `gone` (ignoring case, extra spaces and notes:
+/// "Jamie Ortiz" takes out "Jamie Ortiz — COO").
 pub fn removed(vocabulary: &[String], gone: &[String]) -> Vec<String> {
     let gone: Vec<String> = gone.iter().filter_map(|t| clean(t)).collect();
     vocabulary
@@ -76,23 +134,23 @@ pub fn removed(vocabulary: &[String], gone: &[String]) -> Vec<String> {
 }
 
 /// How `name` is spelled in the vocabulary, when it's plainly one of its
-/// terms written differently: the same words in another case, or the same
+/// names written differently: the same words in another case, or the same
 /// first word with a later word a letter or two off ("Priya Ramaswam" for
 /// "Priya Ramaswamy"). Short words must match exactly, so "Dan Ruiz" is
 /// never taken for "Dana Ruiz". `None` if the name is spelled that way
-/// already, or no term or more than one fits.
+/// already, or no name or more than one fits.
 pub fn spelling(name: &str, vocabulary: &[String]) -> Option<String> {
     let name = clean(name)?;
     let words: Vec<String> = name.split_whitespace().map(str::to_lowercase).collect();
-    let terms = terms(vocabulary);
-    if let Some(term) = terms
+    let names = names(vocabulary);
+    if let Some(listed) = names
         .iter()
         .find(|t| t.to_lowercase() == name.to_lowercase())
     {
-        return (*term != name).then(|| term.clone());
+        return (*listed != name).then(|| listed.clone());
     }
-    let mut fits = terms.iter().filter(|term| {
-        let theirs: Vec<String> = term.split_whitespace().map(str::to_lowercase).collect();
+    let mut fits = names.iter().filter(|listed| {
+        let theirs: Vec<String> = listed.split_whitespace().map(str::to_lowercase).collect();
         theirs.len() == words.len()
             && theirs[0] == words[0]
             && theirs
@@ -101,35 +159,46 @@ pub fn spelling(name: &str, vocabulary: &[String]) -> Option<String> {
                 .all(|(a, b)| a == b || close(a, b))
     });
     match (fits.next(), fits.next()) {
-        (Some(term), None) => Some(term.clone()),
+        (Some(listed), None) => Some(listed.clone()),
         _ => None,
     }
 }
 
-/// The full name in the vocabulary that `name`, a first name or a surname
-/// alone, is short for: "Dana" or "Ruiz" for Dana Ruiz (#105). `None` when
-/// `name` is more than one word or listed on its own, or when no entry or
-/// several fit (two Danas are #104's to tell apart). Only entries that look
-/// like names count (see `crate::speakers::speaker_name`).
-pub fn full_name(name: &str, vocabulary: &[String]) -> Option<String> {
-    let name = clean(name)?;
-    if name.contains(' ') {
-        return None;
+/// Every full name in the vocabulary that `name`, a first name or a
+/// surname alone, could be short for: "Dana" or "Ruiz" for Dana Ruiz.
+/// Empty when `name` is more than one word or listed on its own. Only
+/// entries that look like names count (see `crate::speakers::speaker_name`).
+pub fn full_names(name: &str, vocabulary: &[String]) -> Vec<String> {
+    let Some(name) = clean(name) else {
+        return Vec::new();
+    };
+    let names = names(vocabulary);
+    if name.contains(' ') || names.iter().any(|t| t.eq_ignore_ascii_case(&name)) {
+        return Vec::new();
     }
-    let terms = terms(vocabulary);
-    if contains(&terms, &name) {
-        return None;
-    }
-    let mut fits = terms.iter().filter(|term| {
-        let words: Vec<&str> = term.split_whitespace().collect();
-        words.len() >= 2
-            && crate::speakers::speaker_name(term).is_some()
-            && [words[0], words[words.len() - 1]]
-                .iter()
-                .any(|w| w.eq_ignore_ascii_case(&name))
-    });
+    names
+        .into_iter()
+        .filter(|listed| {
+            let words: Vec<&str> = listed.split_whitespace().collect();
+            words.len() >= 2
+                && crate::speakers::speaker_name(listed).is_some()
+                && [words[0], words[words.len() - 1]]
+                    .iter()
+                    .any(|w| w.eq_ignore_ascii_case(&name))
+        })
+        .collect()
+}
+
+/// The one full name `name` is short for ([`full_names`]), leaving out
+/// anyone in `ruled_out` (people the meeting has accounted for already):
+/// "Jamie" is Jamie Ortiz when Jamie Lin is someone else's label (#104).
+/// `None` when none or several are left.
+pub fn full_name(name: &str, vocabulary: &[String], ruled_out: &[&str]) -> Option<String> {
+    let mut fits = full_names(name, vocabulary)
+        .into_iter()
+        .filter(|f| !ruled_out.iter().any(|r| r.eq_ignore_ascii_case(f)));
     match (fits.next(), fits.next()) {
-        (Some(term), None) => Some(term.clone()),
+        (Some(full), None) => Some(full),
         _ => None,
     }
 }
@@ -165,7 +234,7 @@ const ACRONYM_MIN_LEN: usize = 4;
 /// the vocabulary lists itself, so "GDP" stays when both it and GDPR are
 /// listed.
 pub fn spell_acronyms(text: &str, vocabulary: &[String]) -> String {
-    let terms = terms(vocabulary);
+    let terms = names(vocabulary);
     let acronyms: Vec<Vec<char>> = terms
         .iter()
         .filter(|t| is_acronym(t))
@@ -343,9 +412,10 @@ fn edits(a: &[char], b: &[char]) -> usize {
     row[b.len()]
 }
 
+/// Whether `terms` has `term`'s name (ignoring case and notes).
 fn contains(terms: &[String], term: &str) -> bool {
-    let term = term.to_lowercase();
-    terms.iter().any(|t| t.to_lowercase() == term)
+    let name = spelled(term).to_lowercase();
+    terms.iter().any(|t| spelled(t).to_lowercase() == name)
 }
 
 #[cfg(test)]
@@ -457,7 +527,7 @@ mod tests {
             "Jordan Ellis",
             "Q4 Plan",
         ]);
-        let full = |name: &str| full_name(name, &words);
+        let full = |name: &str| full_name(name, &words, &[]);
         assert_eq!(full("Dana"), Some("Dana Ruiz".into()));
         assert_eq!(full("dana"), Some("Dana Ruiz".into()));
         assert_eq!(full("Ramaswamy"), Some("Priya Ramaswamy".into()));
@@ -469,6 +539,63 @@ mod tests {
         assert_eq!(full("Mike"), None);
         assert_eq!(full("Plan"), None);
         assert_eq!(full(""), None);
+        // The other Sam accounted for already (#104), in any case.
+        assert_eq!(
+            full_name("Sam", &words, &["sam lee"]),
+            Some("Sam Ortiz".into())
+        );
+        assert_eq!(full_name("Sam", &words, &["Sam Lee", "Sam Ortiz"]), None);
+        assert_eq!(full_names("Sam", &words), list(&["Sam Lee", "Sam Ortiz"]));
+    }
+
+    #[test]
+    fn a_note_after_a_dash_says_who_and_matches_by_name() {
+        // #104: two Jamies told apart by a note.
+        assert_eq!(spelled("Jamie Ortiz \u{2014} COO"), "Jamie Ortiz");
+        assert_eq!(note("Jamie Ortiz \u{2014} COO"), Some("COO"));
+        assert_eq!(note("Jamie Lin - design, Berlin"), Some("design, Berlin"));
+        assert_eq!(note("Jamie Lin \u{2013} design"), Some("design"));
+        // No dash with spaces round it, or nothing on one side: no note.
+        for whole in ["Mary-Kate Olsen", "Q4 - ", "- COO", "Quill"] {
+            assert_eq!(spelled(whole), whole.trim());
+            assert_eq!(note(whole), None);
+        }
+        let words = list(&[
+            "Jamie Ortiz \u{2014} COO",
+            "Jamie Lin \u{2014} design",
+            "jamie ortiz",
+            "BFCM - Black Friday Cyber Monday",
+        ]);
+        // The same name twice is one term, the first kept.
+        assert_eq!(
+            terms(&words),
+            list(&[
+                "Jamie Ortiz \u{2014} COO",
+                "Jamie Lin \u{2014} design",
+                "BFCM - Black Friday Cyber Monday",
+            ])
+        );
+        assert_eq!(names(&words), list(&["Jamie Ortiz", "Jamie Lin", "BFCM"]));
+        assert_eq!(full_names("Jamie", &words).len(), 2);
+        assert_eq!(spelling("jamie lin", &words), Some("Jamie Lin".into()));
+        assert_eq!(spell_acronyms("BSCM sales", &words), "BFCM sales");
+        // Taken out by name; a note added to a name already listed.
+        assert_eq!(
+            removed(&words, &list(&["Jamie Lin", "BFCM"])),
+            list(&["Jamie Ortiz \u{2014} COO", "jamie ortiz"])
+        );
+        assert_eq!(
+            added(
+                &list(&["Jamie Lin", "Quill"]),
+                &list(&["jamie lin - design", "Quill"])
+            )
+            .unwrap(),
+            list(&["jamie lin - design", "Quill"])
+        );
+        assert_eq!(
+            added(&list(&["Jamie Lin - design"]), &list(&["Jamie Lin"])).unwrap(),
+            list(&["Jamie Lin - design"])
+        );
     }
 
     #[test]
