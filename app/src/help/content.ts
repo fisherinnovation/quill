@@ -169,7 +169,7 @@ Live notes are a rough draft made as you go. The full transcript and notes are s
 1. **Removes echo** of the call from your microphone, in case you used speakers rather than headphones.
 2. **Transcribes** both tracks with Whisper, skipping silence so it doesn't invent words in quiet stretches.
 3. **Tells the other people apart** by voice, as Speaker 1, Speaker 2 and so on.
-4. **Writes the notes**, if **Summarize automatically** is on. When someone was handed the floor by name ("over to you, Dana") or said who they are, the notes name them, and the transcript suggests that name for their speaker.
+4. **Writes the notes**, if **Summarize automatically** is on. Health, family and other private matters stay out, about anyone: if someone's away, the notes say so and what it holds up, not why. When someone was handed the floor by name ("over to you, Dana") or said who they are, the notes name them, and the transcript suggests that name for their speaker.
 5. **Compacts the audio** to about 70 MB per hour.
 
 You can watch it happen. The meeting shows each step as it goes, with how far it's got, roughly how long is left, and the lines it's hearing as they're transcribed. Home shows it at the top, the meeting's tile has a progress bar, and the sidebar says **Writing up**. You can keep using your computer, and dictate, while it runs. Telling speakers apart adds about two minutes per hour of audio.

@@ -269,6 +269,11 @@ pub async fn summarize(
     } else {
         markdown
     };
+    let (markdown, dropped) = without_health_quotes(&markdown);
+    if dropped > 0 {
+        // A count only: quotes stay out of the logs.
+        tracing::info!(dropped, "left quotes about health out of the notes");
+    }
     let speakers = if prompts.speaker_names {
         checked_names(pairs, segments, vocabulary)
     } else {
@@ -482,6 +487,108 @@ fn mark_unconfirmed(notes: &str, names: &[String]) -> String {
         text.insert_str(end, UNCONFIRMED);
     }
     text
+}
+
+/// Words that make a quote about someone's health. Notes are told to keep
+/// health out (from summary-v9), but a quote is verbatim, so it can't be
+/// rewritten to the business fact the way a bullet can; one that slips
+/// through is dropped instead ([`without_health_quotes`]). Bullets aren't
+/// checked: "system health" and "a sick build" are work.
+const HEALTH_WORDS: &[&str] = &[
+    "surgery",
+    "surgeries",
+    "hospital",
+    "hospitalised",
+    "hospitalized",
+    "sick",
+    "illness",
+    "diagnosis",
+    "diagnosed",
+    "doctor",
+    "doctors",
+    "cancer",
+    "chemo",
+    "chemotherapy",
+    "pregnant",
+    "pregnancy",
+    "miscarriage",
+    "therapist",
+    "medication",
+    "medical",
+    "injury",
+    "injured",
+    "rehab",
+    "covid",
+    "flu",
+    "fever",
+    "migraine",
+];
+
+/// `notes` without the quotes under "Notable quotes" that mention health
+/// ([`HEALTH_WORDS`]; "sick of" doesn't count), and the section's heading
+/// if no quote is left. Returns how many were dropped.
+fn without_health_quotes(notes: &str) -> (String, usize) {
+    let about_health = |line: &str| {
+        let words: Vec<String> = line
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect();
+        words.iter().enumerate().any(|(i, w)| {
+            HEALTH_WORDS.contains(&w.as_str())
+                && !(w == "sick" && words.get(i + 1).is_some_and(|next| next == "of"))
+        })
+    };
+    let is_heading = |line: &str| line.trim_start().starts_with('#');
+    let mut out: Vec<&str> = Vec::new();
+    let mut dropped = 0;
+    // Where the quotes' heading is in `out`, while in that section.
+    let mut quotes: Option<usize> = None;
+    // Inside a dropped quote: its indented lines go too.
+    let mut dropping = false;
+    for line in notes.lines() {
+        if is_heading(line) {
+            close_quotes(&mut out, quotes.take());
+            dropping = false;
+            if line.to_lowercase().contains("notable quotes") {
+                quotes = Some(out.len());
+            }
+            out.push(line);
+            continue;
+        }
+        if quotes.is_some() {
+            let bullet = line.starts_with("- ") || line.starts_with("* ");
+            if bullet {
+                dropping = about_health(line);
+                dropped += usize::from(dropping);
+            } else if !line.starts_with(' ') {
+                dropping = false;
+            }
+            if dropping {
+                continue;
+            }
+        }
+        out.push(line);
+    }
+    close_quotes(&mut out, quotes);
+    while out.last().is_some_and(|l| l.trim().is_empty()) {
+        out.pop();
+    }
+    let mut text = out.join("\n");
+    if notes.ends_with('\n') {
+        text.push('\n');
+    }
+    (text, dropped)
+}
+
+/// Takes out the quotes heading at `heading` in `out` if nothing but blank
+/// lines follow it.
+fn close_quotes(out: &mut Vec<&str>, heading: Option<usize>) {
+    if let Some(at) = heading
+        && out[at + 1..].iter().all(|l| l.trim().is_empty())
+    {
+        out.truncate(at);
+    }
 }
 
 /// Where `needle` first occurs in `text`, ignoring ASCII case.
@@ -1010,6 +1117,37 @@ mod tests {
             mark("- **Tomás Herrera**'s laptop is ready."),
             "- **Tomás Herrera** (unconfirmed)'s laptop is ready."
         );
+    }
+
+    #[test]
+    fn quotes_about_health_are_left_out() {
+        let notes = "# Sync — d\n\n## TL;DR\n- Sam is out this week.\n\n## Notable quotes\n\
+                     - \"She's in hospital after the surgery.\" [01:02]\n\
+                     - \"Honestly, I'm sick of the flaky tests.\" [02:10]\n\
+                     - \"I was sick most of last week,\n  so I'm behind.\" [03:00]\n";
+        let (kept, dropped) = without_health_quotes(notes);
+        assert_eq!(dropped, 2);
+        assert_eq!(
+            kept,
+            "# Sync — d\n\n## TL;DR\n- Sam is out this week.\n\n## Notable quotes\n\
+             - \"Honestly, I'm sick of the flaky tests.\" [02:10]\n"
+        );
+        // Bullets elsewhere are the prompt's to get right: "system health"
+        // and "a sick build" are work.
+        let bullets = "## TL;DR\n- The build is sick again; hospital wing launch slips.\n";
+        assert_eq!(without_health_quotes(bullets), (bullets.to_string(), 0));
+        // With every quote gone, so is the heading, but not what follows.
+        let (kept, dropped) = without_health_quotes(
+            "## Open questions\n- Who signs off?\n\n## Notable quotes\n- \"Back from the doctor.\"\n\n## Next\n- x\n",
+        );
+        assert_eq!(dropped, 1);
+        assert_eq!(
+            kept,
+            "## Open questions\n- Who signs off?\n\n## Next\n- x\n"
+        );
+        let (kept, _) =
+            without_health_quotes("## TL;DR\n- Ship.\n\n##### Notable quotes\n- \"Flu again.\"\n");
+        assert_eq!(kept, "## TL;DR\n- Ship.\n");
     }
 
     #[test]

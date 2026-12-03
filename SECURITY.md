@@ -64,6 +64,13 @@ centre or a Windows toast), may show on a locked screen depending on your
 system settings, and can be turned off in **Settings → Meetings → Tell me
 when notes are ready**. On macOS, Quill asks permission the first time.
 
+**What notes keep.** Notes are easy to forward, so the summary model is
+told to keep people's private lives out of them (health, family,
+religion, relationships, money troubles), about anyone on the call or
+mentioned, and to keep only the business fact ("out until the 15th"). As
+a backstop, a quote under Notable quotes that mentions health is dropped
+after the notes are written. Transcripts keep everything that was said.
+
 **What is sent.** Audio is never sent anywhere. Meeting transcripts are sent
 to the summary model, and dictated text to the clean-up model, only when
 those steps run, and only to the provider you chose. With them go your

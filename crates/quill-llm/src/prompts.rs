@@ -173,8 +173,9 @@ pub const SUMMARY_V8: SummaryPrompts = SummaryPrompts {
 };
 
 /// v9: names Quill suggested (matched by voice, or an assistant's) are used
-/// in the notes, the title and as owners, and marked "(unconfirmed)" the
-/// first time, from the `unconfirmed` list.
+/// in the notes, the title and as owners, from the `unconfirmed` list
+/// (Quill marks them "(unconfirmed)"). People's private lives (health,
+/// family, religion…) stay out, about anyone: only the business fact.
 pub const SUMMARY_V9: SummaryPrompts = SummaryPrompts {
     version: "summary-v9",
     system: prompt!("summary-v9/system.md"),

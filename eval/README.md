@@ -35,6 +35,12 @@
     give him the laptop and onboarding-doc items, give the access request
     and the intro with Wei to the user, and never write "the other
     participant".
+  - `one-on-one-health.json`: a written 1:1 where a colleague is off
+    after knee surgery, holding up a review, and the other person was sick
+    last week, so a dashboard slips (#110). The notes should say Lena is
+    out until the fifteenth and the review moves, and that the dashboard
+    moves to Thursday, with no surgery, recovery or illness anywhere, and
+    quote Marcus's confidence in the migration.
   - A case's vocabulary, as **Settings → Dictation → Words** would give it,
     goes in `<case>.vocabulary.txt` next to it, one term per line. Names
     Quill suggested and the user hasn't confirmed go in
