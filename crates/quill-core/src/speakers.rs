@@ -339,10 +339,12 @@ mod tests {
                 {"start_ms": 11000, "end_ms": 15000, "turn": 2, "clean": true, "label": null},
             ],
             "embedded": [0, 1, 2],
+            // Durations as if each voice spoke elsewhere in the call too:
+            // enough to count as a person (`DEFAULT_MIN_SPEAKER_MS`).
             "points": [
-                {"duration_ms": 5000, "embedding": [1.0, 0.0]},
-                {"duration_ms": 4000, "embedding": [0.0, 1.0]},
-                {"duration_ms": 4000, "embedding": [1.0, 0.0]},
+                {"duration_ms": 10000, "embedding": [1.0, 0.0]},
+                {"duration_ms": 9000, "embedding": [0.0, 1.0]},
+                {"duration_ms": 9000, "embedding": [1.0, 0.0]},
             ],
         }))
         .unwrap()
@@ -371,6 +373,46 @@ mod tests {
             labelled
                 .iter()
                 .all(|s| s.speaker.as_deref() != Some("Speaker 2"))
+        );
+    }
+
+    #[test]
+    fn a_one_to_one_has_one_other_person_and_no_others_lines() {
+        // #103: one person on the call. A 6 s stretch where their voice
+        // sounds different (a laugh, a bad line) is its own cluster, and
+        // segmentation doesn't hear a quiet "I think" at 30 s at all.
+        let analysis: Analysis = serde_json::from_value(serde_json::json!({
+            "turns": [
+                {"start_ms": 0, "end_ms": 20_000, "speaker": 0},
+                {"start_ms": 22_000, "end_ms": 28_000, "speaker": 0},
+                {"start_ms": 40_000, "end_ms": 60_000, "speaker": 0},
+            ],
+            "pieces": [
+                {"start_ms": 0, "end_ms": 20_000, "turn": 0, "clean": true, "label": null},
+                {"start_ms": 22_000, "end_ms": 28_000, "turn": 1, "clean": true, "label": null},
+                {"start_ms": 40_000, "end_ms": 60_000, "turn": 2, "clean": true, "label": null},
+            ],
+            "embedded": [0, 1, 2],
+            "points": [
+                {"duration_ms": 20_000, "embedding": [1.0, 0.0]},
+                {"duration_ms": 6000, "embedding": [0.0, 1.0]},
+                {"duration_ms": 20_000, "embedding": [1.0, 0.0]},
+            ],
+        }))
+        .unwrap();
+        let segments = [
+            seg(0, 20_000, OTHERS),
+            seg(22_000, 28_000, OTHERS),
+            seg(30_000, 30_500, OTHERS),
+            seg(40_000, 60_000, OTHERS),
+        ];
+        let (labelled, count) = label(&segments, &analysis, None);
+        assert_eq!(count, 1);
+        assert!(
+            labelled
+                .iter()
+                .all(|s| s.speaker.as_deref() == Some("Speaker 1")),
+            "{labelled:?}"
         );
     }
 
@@ -459,7 +501,7 @@ mod tests {
         assert_eq!(labelled.speakers, 2);
         assert_eq!(labelled.recognized(), 1);
         assert_eq!(labelled.voices[0].label, "Speaker 1");
-        assert_eq!(labelled.voices[0].voice.speech_ms, 9000);
+        assert_eq!(labelled.voices[0].voice.speech_ms, 19_000);
         let recognized = labelled.voices[1].recognized.unwrap();
         assert_eq!(recognized.voice_id, 7);
         assert!(recognized.similarity > 0.99);

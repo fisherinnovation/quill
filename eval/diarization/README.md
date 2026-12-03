@@ -12,6 +12,7 @@ The test audio is not committed; the scripts rebuild it into `data/`
 | `make_tts_meeting.py ten_people.txt data/ten_people_call --codec` | A 5-minute, 10-person call read by macOS voices, through Opus 24 kbit/s. Very uneven participation; two short overlapping interjections. |
 | `fetch_ami.sh` | Three AMI test meetings (ES2004a, IS1009a, TS3003a): real, spontaneous 4-person meetings, headset mix. CC BY 4.0. References from pyannote's AMI setup. |
 | `make_mix.py data/ami_mix10 data/ami_ES2004a data/ami_IS1009a data/ami_TS3003a --speakers 10 --codec` | A 10-person "call" stitched from real clean turns of 10 of the 12 AMI speakers, through Opus. Three people say only 4–5 s in total. |
+| `make_solo.py data data/solo` | Twelve one-voice calls, the call side of a 1:1: each AMI person's speech with everyone else's cut out, through Opus. Each should be one speaker. |
 | `make_tts_meeting.py handoffs.txt data/handoffs --codec` | A 90-second, 2-person call with no pause at each change of speaker: one-word answers, replies as the question ends, finishing each other's sentences. Windows voices (on macOS, add `--voice Zira=Samantha --voice David=Daniel`). |
 
 Score one file with `quill-cli diarize <wav> --reference <rttm>`. Add
@@ -29,7 +30,7 @@ voice models.
    of at most 6 s. It computes a voice embedding for each clean piece of at
    least 1 s.
 3. Quill clusters the pieces by centroid distance, weighted by duration.
-   Groups with under 4 s of speech are treated as outliers and folded into
+   Groups with under 8 s of speech are treated as outliers and folded into
    the nearest speaker, unless the caller gave a speaker count that needs
    them. Pieces too short to embed take their turn's label.
 
@@ -143,6 +144,35 @@ where the line before doesn't end a sentence:
 Word by word against the reference, it fixed 18 words, broke 17 and moved
 12 between two wrong people: lines read as whole sentences, with about the
 same accuracy.
+
+### Phantom speakers (#103, December 2026)
+
+Two things made labels for people who weren't there. A line no turn was
+within 1 s of kept the label "Others": short, quiet words segmentation
+missed ("there?", "I think", all real speech). Such a line now takes the
+nearest turn's speaker, however far. And one person's odd stretches made a
+second speaker: groups of 4.5–10 s, past the 4 s bar for a person. The bar
+is now 8 s. No speaker count given; labels found, and line confusion:
+
+| | People | Before | After | Line confusion before | After |
+|---|---|---|---|---|---|
+| 12 one-voice calls (`make_solo.py`) | 1 each | 4 with 2 labels | all 1 | | |
+| AMI ES2004a | 4 | 5 | 4 | 3.1% | 3.1% |
+| AMI IS1009a | 4 | 4 + "Others" | 4 | 3.8% | 3.8% |
+| AMI TS3003a | 4 | 4 | 4 | 2.6% | 2.6% |
+| AMI 6-person mix (`--speakers 6 --minutes 4 --seed 5`) | 6 | 5 | 5 | 12.2% | 12.2% |
+| AMI 10-person mix (`ami_mix10`) | 10 | 7 | 6 | 10.9% | 11.9% |
+| AMI 10-person mix (`--seed 11 --minutes 5`) | 10 | 10 | 6 | 8.4% | 12.3% |
+| Handoffs (changes within a word) | 2 | 21/23 | 21/23 | | |
+
+The cost is in big calls: the three people who say 4–9 s in the 10-person
+mixes now share someone else's label. With the speaker count given they're
+still found. Sweeping the bar (`quill-cli diarize --min-speaker`, DER):
+8 s and 12 s gave the same on AMI ES2004a (22.1% → 21.5%), but 12 s lost a
+real person in TS3003a, and 16 s lost several in the mixes (DER up to
+39.6%). Neither a share of the call's speech nor the distance between
+voices told phantoms from quiet people: both were 0.48–0.54 from the
+nearest bigger group.
 
 ## Known voices (recognising people across meetings)
 

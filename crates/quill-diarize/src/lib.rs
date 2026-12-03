@@ -47,8 +47,14 @@ pub const DEFAULT_THRESHOLD: f32 = 0.45;
 /// half its cost).
 pub const DEFAULT_VOICE_MODEL: &str = "voice-titanet-small";
 
-/// Default for [`DiarizerConfig::min_speaker_ms`].
-pub const DEFAULT_MIN_SPEAKER_MS: u64 = 4000;
+/// Default for [`DiarizerConfig::min_speaker_ms`]. At 4 s, one person's
+/// odd stretches (a laugh, a raised voice, a bad line) made a second
+/// "speaker" of their own in 1:1s and small meetings (#103): 4.5–10 s of
+/// speech in a few pieces. 8 s folded every one of them on AMI and on
+/// one-voice calls; the cost is that someone who says only a sentence or
+/// two in a big call shares the nearest voice's label unless the speaker
+/// count is given. See eval/diarization/README.md.
+pub const DEFAULT_MIN_SPEAKER_MS: u64 = 8000;
 
 /// Default for [`DiarizerConfig::min_gap_ms`]. sherpa-onnx's own, 0.5 s,
 /// joined one person's turns across someone else's quick answer ("Monday,
@@ -547,8 +553,10 @@ pub const SLIP_MS: u64 = 1500;
 /// talks most while it's said, and a word nobody is heard saying (or only
 /// punctuation) stays with the word before it. Without word times, whoever
 /// talks most during the segment gets all of it. A segment no turn overlaps
-/// takes the nearest turn within a second; otherwise its label is left
-/// alone.
+/// takes the nearest turn's speaker, however far: what segmentation doesn't
+/// hear is mostly short, quiet words ("there?", "I think") said by whoever
+/// spoke just before or after (#103). Its label is left alone only when
+/// there are no turns at all.
 ///
 /// People change at a sentence end or a pause, so the words are then read
 /// as phrases, cut at sentence ends and silences of [`PAUSE_MS`]. Inside a
@@ -563,7 +571,7 @@ pub fn label_segments(
 ) -> Vec<Segment> {
     const NEAREST_MS: u64 = 1000;
     // Each segment's words (or the segment itself, without word times) with
-    // who says them; `None` for a segment nobody is heard near.
+    // who says them; `None` only when there are no turns.
     let mut units: Vec<Unit> = Vec::new();
     let mut ranges: Vec<std::ops::Range<usize>> = Vec::with_capacity(segments.len());
     for segment in segments {
@@ -573,7 +581,8 @@ pub fn label_segments(
             .filter(|t| gap(t, segment) <= NEAREST_MS)
             .collect();
         let whole = most_talk(&near, segment.start_ms, segment.end_ms, None).or_else(|| {
-            near.iter()
+            turns
+                .iter()
                 .min_by_key(|t| gap(t, segment))
                 .map(|t| t.speaker)
         });
@@ -928,9 +937,13 @@ mod tests {
                 Some("Speaker 2"),
                 // No overlap; the turn starting 500 ms later is close enough.
                 Some("Speaker 2"),
-                None,
+                // Nobody heard near it: whoever spoke nearest.
+                Some("Speaker 2"),
             ]
         );
+        // With no turns at all, labels are left alone.
+        let unheard = label_segments(&[segment(0, 1000)], &[], |s| format!("Speaker {}", s + 1));
+        assert_eq!(unheard[0].speaker, None);
     }
 
     fn timed(words: &[(&str, u64, u64)]) -> Segment {

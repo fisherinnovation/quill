@@ -86,7 +86,7 @@ def main():
     while len(mix) < target:
         spk = rng.choices(speakers, weights=weights)[0]
         if spk == last or not pool[spk]:
-            if all(not pool[s] for s in speakers):
+            if all(not pool[s] for s in speakers if s != last):
                 break
             continue
         src, s, e = pool[spk].pop()
