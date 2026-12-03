@@ -129,6 +129,8 @@ pub async fn summarize(
     let vocabulary = people.vocabulary;
     // Whole turns rather than Whisper's arbitrary segment cuts.
     let mut segments = crate::meeting::turns(segments);
+    // Transcripts saved before acronyms were corrected get them right here.
+    crate::vocabulary::spell_acronyms_in(&mut segments, vocabulary);
     if prompts.you {
         // "You", so the notes have no "Me" to copy as if it were a name.
         for s in &mut segments {

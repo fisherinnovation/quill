@@ -296,6 +296,24 @@ decision someone might otherwise undo.
   text decoded so far. whisper.cpp's `carry_initial_prompt` keeps it on
   every window, but whisper-rs 0.16 (the latest) has no setter for it.
   Either way, it needs measuring on real meetings before it ships.
+- **Acronyms near the vocabulary's (#102).** With no vocabulary in
+  meeting transcription, a four-letter acronym came out as other letters
+  across meetings ("BSCM" and "FCM" for BFCM), and the notes prompt's rule
+  ("write an acronym from that list as the acronym") only covered it heard
+  as a word. `vocabulary::spell_acronyms` now rewrites letters as a listed
+  acronym when they're spelled out exactly ("B.F.C.M.", "B F C M"), or in
+  capitals, three or more, one edit from exactly one listed acronym. It
+  runs on each line as a meeting's transcript is saved, and on the
+  transcript sent for notes, so re-summarizing an older meeting gets it
+  right too. Kept narrow on purpose, because it changes what was heard:
+  only capitals (Whisper writes acronyms that way; "safe" for SAFE is left
+  to the notes model), only acronyms of four letters or more (a letter off
+  a three-letter one is usually another: CEO, CFO), never letters a
+  vocabulary entry spells itself (list GDP to keep it beside GDPR), and
+  never letters a letter off two acronyms. Priming Whisper with the
+  vocabulary on every window would fix more than acronyms (carried prompt
+  experiment: vocabulary terms spelled right 4/19 → 8/19 on a scripted
+  call), but needs a whisper-rs setter it doesn't have yet.
 
 - summary-v5 (#58), from a knowledge-base agent's reading of 30 real
   notes: about a quarter said "No formal decisions were recorded" and then
