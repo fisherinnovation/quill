@@ -97,7 +97,8 @@ pub fn run(args: Args, models_dir: &Path) -> anyhow::Result<()> {
                 crate::diarize::label_others(&args.file, &mut segments, args.speakers, models_dir)?;
             eprintln!("diarization: {found} speakers on the call");
         }
-        (segments, None)
+        // As the app saves it.
+        (quill_core::meeting::lines(&segments), None)
     } else {
         let pcm = quill_audio::load_for_stt(&args.file)
             .with_context(|| format!("reading {}", args.file.display()))?;

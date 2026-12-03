@@ -212,6 +212,21 @@ decision someone might otherwise undo.
   half can start after something the user said over it, and was listed
   before it (issue #62).
 - **Lines without words** ("-", "...") are dropped as they're transcribed.
+- **Saved as lines, not Whisper's segments (#100).** Whisper's segments
+  are often a phrase or one filler ("right?"), cut again at every 1 s
+  pause and wherever the speaker changes. In a 32-minute 1:1, "Me" was 637
+  lines for 17 minutes of speech, and a two-minute explanation was about
+  150. The app's transcript view joined them into turns, but the saved
+  transcript (search, `get_meeting` over MCP, the `lines` count in
+  `speakers`) kept the fragments. Now consecutive segments by one speaker
+  are saved as one line (`meeting::lines`) until someone else speaks, a
+  pause over 2 s, the first sentence end after 30 s, or 60 s. Word times
+  stay with the line in memory, for splitting by speaker. The library
+  doesn't store them, so a search result opens at the start of its line,
+  up to about 30 s before the match. `transcript.json` keeps the raw
+  segments, so telling speakers apart again re-splits them and saves
+  lines again. Meetings transcribed before keep their fragments until
+  their speakers are told apart again or they're transcribed again.
 
 ## Summaries and prompts
 

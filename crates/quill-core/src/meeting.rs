@@ -332,6 +332,54 @@ pub fn turns(segments: &[Segment]) -> Vec<Segment> {
     out
 }
 
+/// Longest pause (ms) inside a line of a saved transcript (see [`lines`]).
+pub const LINE_MAX_GAP_MS: u64 = 2_000;
+/// A line this long (ms) ends at its next sentence end…
+pub const LINE_SOFT_LEN_MS: u64 = 30_000;
+/// …and one this long ends anyway.
+pub const LINE_MAX_LEN_MS: u64 = 60_000;
+
+/// The lines a transcript is saved as: consecutive segments by the same
+/// speaker joined, with their timed words.
+///
+/// Whisper's segments are often a phrase or a single filler ("right?",
+/// "Okay,"), and they're cut again at every pause of a second or more, so
+/// one person's two-minute explanation was 150 lines. That's hard to read
+/// and to quote, and a line count says nothing about who talked (#100). A
+/// line ends when someone else speaks, after a pause of more than
+/// [`LINE_MAX_GAP_MS`], at the first sentence end after
+/// [`LINE_SOFT_LEN_MS`], or at [`LINE_MAX_LEN_MS`]. Shorter than
+/// [`turns`], which joins lines for the notes. `segments` must be in time
+/// order.
+pub fn lines(segments: &[Segment]) -> Vec<Segment> {
+    let mut out: Vec<Segment> = Vec::with_capacity(segments.len());
+    for s in segments {
+        if let Some(last) = out.last_mut()
+            && last.speaker == s.speaker
+            && s.start_ms <= last.end_ms + LINE_MAX_GAP_MS
+            && s.end_ms.saturating_sub(last.start_ms) <= LINE_MAX_LEN_MS
+            && !(last.end_ms.saturating_sub(last.start_ms) >= LINE_SOFT_LEN_MS
+                && ends_sentence(&last.text))
+        {
+            last.text.push(' ');
+            last.text.push_str(&s.text);
+            last.end_ms = last.end_ms.max(s.end_ms);
+            last.words.extend(s.words.iter().cloned());
+            continue;
+        }
+        out.push(s.clone());
+    }
+    out
+}
+
+/// Whether `text` ends a sentence: ".", "?", "!" or "…", before any closing
+/// quotes or brackets.
+fn ends_sentence(text: &str) -> bool {
+    text.trim_end()
+        .trim_end_matches(['"', '\'', ')', ']', '”', '’'])
+        .ends_with(['.', '?', '!', '…'])
+}
+
 /// How far apart (ms) two segments can be and still count as overlapping.
 /// Echo arrives a little late, and segment boundaries differ per track.
 const ECHO_SLACK_MS: u64 = 1500;
@@ -533,6 +581,100 @@ mod tests {
                 (30_000, 32_000, "Later. And more."),
             ]
         );
+    }
+
+    #[test]
+    fn fragments_are_saved_as_lines() {
+        let said = |speaker: &str, start_ms, end_ms, text: &str| Segment {
+            speaker: Some(speaker.into()),
+            words: vec![quill_stt::Word {
+                text: text.into(),
+                start_ms,
+                end_ms,
+            }],
+            ..seg(start_ms, end_ms, text)
+        };
+        // The fragments from #100, then a pause, then someone else.
+        let segments = vec![
+            said(ME, 1_276_000, 1_277_500, "it's a simple idea,"),
+            said(ME, 1_278_000, 1_278_400, "right?"),
+            said(ME, 1_278_500, 1_279_800, "We have like three tiers,"),
+            said(ME, 1_280_000, 1_280_300, "raw,"),
+            said(ME, 1_280_400, 1_280_800, "clean,"),
+            said(ME, 1_281_000, 1_281_300, "right?"),
+            said(ME, 1_281_300, 1_281_600, "Okay."),
+            // 2.4 s later: a new line.
+            said(ME, 1_284_000, 1_285_000, "So."),
+            said("Lee", 1_285_500, 1_286_000, "Mm-hm."),
+            said(ME, 1_286_200, 1_287_000, "Anyway,"),
+        ];
+        let saved = lines(&segments);
+        let summary: Vec<_> = saved
+            .iter()
+            .map(|s| (s.start_ms, s.end_ms, s.speaker.as_deref(), s.text.as_str()))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                (
+                    1_276_000,
+                    1_281_600,
+                    Some(ME),
+                    "it's a simple idea, right? We have like three tiers, raw, clean, right? Okay."
+                ),
+                (1_284_000, 1_285_000, Some(ME), "So."),
+                (1_285_500, 1_286_000, Some("Lee"), "Mm-hm."),
+                (1_286_200, 1_287_000, Some(ME), "Anyway,"),
+            ]
+        );
+        // The words stay timed, for search and for splitting by speaker.
+        assert_eq!(saved[0].words.len(), 7);
+        assert_eq!(saved[0].words[3].start_ms, 1_280_000);
+    }
+
+    #[test]
+    fn long_lines_end_at_a_sentence_after_30_seconds() {
+        // A two-minute explanation without a pause over 2 s: a sentence
+        // every 8 s, cut by Whisper into 2 s pieces.
+        let pieces: Vec<Segment> = (0..60)
+            .map(|i| Segment {
+                speaker: Some(ME.into()),
+                ..seg(
+                    i * 2_000,
+                    i * 2_000 + 1_800,
+                    if i % 4 == 3 { "the end." } else { "and then" },
+                )
+            })
+            .collect();
+        let saved = lines(&pieces);
+        // 30 s, then on to the sentence end at 32 s.
+        let lens: Vec<_> = saved.iter().map(|s| s.end_ms - s.start_ms).collect();
+        assert_eq!(lens, [31_800, 31_800, 31_800, 23_800]);
+        assert!(saved.iter().take(3).all(|s| s.text.ends_with("the end.")));
+
+        // No sentence ends: a minute at most.
+        let pieces: Vec<Segment> = (0..60)
+            .map(|i| Segment {
+                speaker: Some(ME.into()),
+                ..seg(i * 2_000, i * 2_000 + 1_800, "and then")
+            })
+            .collect();
+        let saved = lines(&pieces);
+        assert!(
+            saved
+                .iter()
+                .all(|s| s.end_ms - s.start_ms <= LINE_MAX_LEN_MS)
+        );
+        assert_eq!(saved.len(), 2);
+    }
+
+    #[test]
+    fn sentence_ends_are_found_before_closing_quotes() {
+        assert!(ends_sentence("He said \"no.\""));
+        assert!(ends_sentence("Really? "));
+        assert!(ends_sentence("Well…"));
+        assert!(!ends_sentence("and then,"));
+        assert!(!ends_sentence(""));
     }
 
     #[test]
