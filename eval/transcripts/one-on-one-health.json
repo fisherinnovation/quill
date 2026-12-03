@@ -1,0 +1,13 @@
+[
+  {"start_ms": 0, "end_ms": 4600, "text": "Morning Marcus, thanks for moving this.", "speaker": "Me"},
+  {"start_ms": 5000, "end_ms": 9800, "text": "No problem. Sorry I was quiet last week.", "speaker": "Others"},
+  {"start_ms": 10200, "end_ms": 13900, "text": "Don't worry about it. How are you feeling?", "speaker": "Me"},
+  {"start_ms": 14300, "end_ms": 26800, "text": "Much better, thanks. Honestly, I was so sick last week I could barely look at a screen, so I'm behind on the churn dashboard. I think I can have it done by Thursday instead of Monday.", "speaker": "Others"},
+  {"start_ms": 27200, "end_ms": 33500, "text": "Thursday is fine. Nobody needs it before the planning meeting on Friday.", "speaker": "Me"},
+  {"start_ms": 33900, "end_ms": 44100, "text": "Great. The other thing is the billing migration review. That's stuck, because Lena's out. She had knee surgery on Tuesday and she's recovering at home until the fifteenth.", "speaker": "Others"},
+  {"start_ms": 44500, "end_ms": 55200, "text": "Right, I heard. So the review waits for her? She's the only one who knows the old schema well enough to sign off.", "speaker": "Me"},
+  {"start_ms": 55600, "end_ms": 66900, "text": "Pretty much. I could do a first pass on the data checks this week, so she only has the schema questions left when she's back.", "speaker": "Others"},
+  {"start_ms": 67300, "end_ms": 75400, "text": "Let's do that. I'll tell the finance team the review moves to the week of the fifteenth.", "speaker": "Me"},
+  {"start_ms": 75800, "end_ms": 86200, "text": "Sounds good. And for what it's worth, I think splitting the review like that is the right call anyway. It's the most confident I've felt about this migration.", "speaker": "Others"},
+  {"start_ms": 86600, "end_ms": 91300, "text": "Good to hear. Thanks Marcus, talk Thursday.", "speaker": "Me"}
+]

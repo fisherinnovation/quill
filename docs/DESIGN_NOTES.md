@@ -413,6 +413,33 @@ decision someone might otherwise undo.
   tokens per request. The real fix to check on real meetings is the voice
   suggestion; the reporter's aggregate counts will tell.
 
+- **summary-v9: no private lives in the notes.** From #110, in the same
+  feedback round: of 4 notes read in full, 2 had health details, a
+  colleague who wasn't on the call recovering from a named procedure (in
+  the TL;DR and the discussion, as why a task was stuck) and an attendee
+  "lighter that week (sick)". The issue called it a regression from
+  per-meeting-type templates, but Quill has none, and no prompt from v1
+  to v8 had a rule on personal details: they were left out only as small
+  talk, and these came up inside the work. v9 (not yet shipped when this
+  went in, so the same version as unconfirmed names) adds one: no health,
+  family, religion, relationships or money troubles, about anyone on the
+  call or mentioned, in any section including quotes; keep the business
+  fact ("out until the 10th, so the review moves") without the reason.
+  Fixture: `one-on-one-health.json` (the issue's reproduction). Haiku 5.5,
+  5 runs each: v8 put health details in 4 (up to five lines, "knee
+  surgery", "too sick to look at a screen"), v9 in none, and both kept
+  "out until the fifteenth" and the dashboard moving to Thursday in 5 of
+  5 and quoted the stated mood in 5 of 5. On `one-on-one-fidelity.json`
+  neither mentioned its hospital small talk, and both quoted the closing
+  mood in 5 of 5. As a backstop, a quote under Notable quotes with a
+  health word is dropped (`summary::without_health_quotes`, "sick of"
+  excepted), since a verbatim quote can't be rewritten to the business
+  fact; bullets aren't checked, as "system health" or "a sick build" are
+  work, and rewriting them would take a second request. It didn't fire in
+  these runs. A second model pass over the notes was considered and left
+  out: one more request per meeting for something the prompt now handles
+  on this fixture. If real meetings still leak, that's the next step.
+
 - **Names the user gave people reach later notes.** The user named a guest
   with an uncommon spelling, and a debrief about them three hours later
   spelled the name as heard, in the title and every section: nothing

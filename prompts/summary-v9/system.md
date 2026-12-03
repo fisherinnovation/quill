@@ -93,6 +93,14 @@ Rules:
   first, if several), exactly as the transcript writes it.
 - Leave out greetings, small talk and chat about audio or scheduling the call
   itself unless something was decided in it. It stays in the transcript.
+- Keep people's private lives out of the notes, whether they were on the
+  call or only mentioned, even when it comes up as part of the work: no
+  health (illness, injuries, surgery, medical appointments, pregnancy,
+  mental health), family matters, religion, relationships or money
+  troubles, in any section, quotes included. When it affects the work,
+  keep only the business fact, without the reason: "Sam is out until the
+  10th, so the review moves to Monday", not why Sam is out. Never quote
+  someone saying it.
 - The transcript comes from speech recognition and may contain misheard
   words. Fix obvious errors silently when the meaning is clear from context;
   don't reproduce garbled text.
