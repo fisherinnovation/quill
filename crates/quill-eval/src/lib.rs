@@ -33,6 +33,9 @@ pub struct Case {
     /// The user's names and terms for this meeting, from `<name>.vocabulary.txt`
     /// next to the transcript (one per line), as Settings would give them.
     pub vocabulary: Vec<String>,
+    /// Labels in the transcript that are names Quill suggested and the user
+    /// hasn't confirmed, from `<name>.unconfirmed.txt` (one per line).
+    pub unconfirmed: Vec<String>,
 }
 
 impl Case {
@@ -97,20 +100,23 @@ pub fn load_cases(dir: &Path) -> Result<Vec<Case>, EvalError> {
         let name = path
             .file_stem()
             .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-        let vocabulary = std::fs::read_to_string(path.with_extension("vocabulary.txt"))
-            .map(|terms| {
-                terms
-                    .lines()
-                    .map(str::trim)
-                    .filter(|t| !t.is_empty())
-                    .map(String::from)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let lines_of = |extension: &str| -> Vec<String> {
+            std::fs::read_to_string(path.with_extension(extension))
+                .map(|terms| {
+                    terms
+                        .lines()
+                        .map(str::trim)
+                        .filter(|t| !t.is_empty())
+                        .map(String::from)
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
         cases.push(Case {
             name,
             segments,
-            vocabulary,
+            vocabulary: lines_of("vocabulary.txt"),
+            unconfirmed: lines_of("unconfirmed.txt"),
         });
     }
     if cases.is_empty() {
@@ -175,7 +181,12 @@ pub async fn run_summaries(
                 let outcome = match provider {
                     Ok((provider, id)) => {
                         tracing::info!(case = %case.name, model, prompt = prompts.version, "summarizing");
-                        summary::summarize(provider.as_ref(), id, prompts, &case.segments, date, &case.vocabulary, None)
+                        let people = summary::People {
+                            vocabulary: &case.vocabulary,
+                            unconfirmed: &case.unconfirmed,
+                            ..summary::People::default()
+                        };
+                        summary::summarize(provider.as_ref(), id, prompts, &case.segments, date, &people)
                             .await
                             .map_err(|e| e.to_string())
                     }
@@ -262,6 +273,7 @@ mod tests {
                 words: Vec::new(),
             }],
             vocabulary: Vec::new(),
+            unconfirmed: Vec::new(),
         }
     }
 
@@ -300,6 +312,7 @@ mod tests {
         std::fs::write(dir.path().join("private/a.json"), seg).unwrap();
         let vocabulary = "Dan Ruiz\n\n RIF \n";
         std::fs::write(dir.path().join("private/a.vocabulary.txt"), vocabulary).unwrap();
+        std::fs::write(dir.path().join("b.unconfirmed.txt"), "Jordan Ellis\n").unwrap();
         std::fs::write(dir.path().join("notes.txt"), "ignored").unwrap();
 
         let cases = load_cases(dir.path()).unwrap();
@@ -307,6 +320,8 @@ mod tests {
         let names: Vec<_> = cases.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["b", "a"]); // sorted by path: b.json < private/a.json
         assert!(cases[0].vocabulary.is_empty());
+        assert_eq!(cases[0].unconfirmed, ["Jordan Ellis"]);
         assert_eq!(cases[1].vocabulary, ["Dan Ruiz", "RIF"]);
+        assert!(cases[1].unconfirmed.is_empty());
     }
 }

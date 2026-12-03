@@ -70,18 +70,24 @@ pub fn run(args: Args) -> anyhow::Result<()> {
         }
     };
 
+    let vocabulary = vocabulary();
+    let you = match &args.your_name {
+        Some(name) => summary::your_name(name),
+        None => your_name(),
+    };
+    // transcript.json has no suggested names, so nothing is unconfirmed.
+    let people = summary::People {
+        vocabulary: &vocabulary,
+        you: you.as_deref(),
+        ..summary::People::default()
+    };
     let summary = runtime.block_on(summary::summarize(
         provider.as_ref(),
         &model,
         &quill_llm::prompts::SUMMARY,
         &segments,
         &date,
-        &vocabulary(),
-        match &args.your_name {
-            Some(name) => summary::your_name(name),
-            None => your_name(),
-        }
-        .as_deref(),
+        &people,
     ))?;
 
     println!("{}", summary.markdown);
@@ -124,6 +130,17 @@ fn again_where_incomplete(
         let detail = library.get(id)?;
         let date = quill_core::daily::local_day(&detail.meeting.started_at)
             .map_or_else(|| detail.meeting.started_at.clone(), |d| d.to_string());
+        let unconfirmed: Vec<String> = library
+            .meeting_voices(id)?
+            .into_iter()
+            .filter(|v| v.suggested)
+            .map(|v| v.label)
+            .collect();
+        let people = summary::People {
+            vocabulary: &vocabulary,
+            you: you.as_deref(),
+            unconfirmed: &unconfirmed,
+        };
         let summary = runtime
             .block_on(summary::summarize(
                 provider,
@@ -131,8 +148,7 @@ fn again_where_incomplete(
                 &quill_llm::prompts::SUMMARY,
                 &detail.segments,
                 &date,
-                &vocabulary,
-                you.as_deref(),
+                &people,
             ))
             .with_context(|| format!("summarizing {id}"))?;
         library.save_summary(id, &summary)?;

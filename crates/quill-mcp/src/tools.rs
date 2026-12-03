@@ -301,14 +301,17 @@ impl Server {
     /// Name a person in one meeting's transcript, e.g. "Speaker 2" as
     /// "Dana", when the transcript makes clear who it is: they're handed the
     /// floor by name ("over to you, Dana") and answer, or introduce
-    /// themselves. Not on a mention alone ("thanks, Dana"). Every line of
-    /// theirs changes. Giving the name of another speaker in the meeting
-    /// merges the two, for one person split into two labels. The name shows
-    /// in Quill as a suggestion until the user confirms it. It can't rename
-    /// the user ("Me"), the whole call ("Others") or anyone the user named.
-    /// The notes keep their wording until the meeting is summarized again in
-    /// Quill. Works only if the user allows it in Quill. Returns the
-    /// meeting's speakers.
+    /// themselves. Not on a mention alone ("thanks, Dana"). In a 1:1 (one
+    /// unnamed speaker besides the user), it's the other attendee of the
+    /// meeting's calendar event, if you can read it: give their full name.
+    /// Every line of theirs changes. Giving the name of another speaker in
+    /// the meeting merges the two, for one person split into two labels. The
+    /// name shows in Quill as a suggestion until the user confirms it, and
+    /// notes written after that call it unconfirmed. It can't rename the user
+    /// ("Me"), the whole call ("Others") or anyone the user named. The notes
+    /// keep their wording until the meeting is summarized again in Quill.
+    /// Works only if the user allows it in Quill. Returns the meeting's
+    /// speakers.
     #[tool(annotations(
         read_only_hint = false,
         destructive_hint = true,

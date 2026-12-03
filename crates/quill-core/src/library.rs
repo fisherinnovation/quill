@@ -376,6 +376,12 @@ ALTER TABLE summaries ADD COLUMN you_as TEXT;
 -- each meeting's latest notes (see `Library::init`).
 ALTER TABLE action_items ADD COLUMN note TEXT;
 ",
+    "
+-- A suggested name given because the speaker's voice matched one suggested
+-- in another meeting (`Library::suggest_by_voice`). Never matched against
+-- in turn, so a wrong match doesn't spread from meeting to meeting.
+ALTER TABLE suggested_speakers ADD COLUMN by_voice INTEGER NOT NULL DEFAULT 0;
+",
 ];
 
 /// The migration that added `meetings.transcribed`; meetings from before it
@@ -393,6 +399,18 @@ const ACTION_ITEMS_MIGRATION: i64 = 21;
 /// The migration that added `search_items`; each meeting's latest notes are
 /// read into it once (see `Library::init`).
 const SEARCH_ITEMS_MIGRATION: i64 = 12;
+
+/// Who gives a speaker a name (`Library::rename_speaker_as`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NamedBy {
+    /// The user: the name is theirs.
+    User,
+    /// An AI assistant or the notes: a suggestion until the user confirms.
+    Suggestion,
+    /// A voice that matched one suggested in another meeting
+    /// (`Library::suggest_by_voice`): a suggestion too.
+    Voice,
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum LibraryError {
@@ -1009,7 +1027,7 @@ impl Library {
         to: &str,
         remember_voice: bool,
     ) -> Result<usize, LibraryError> {
-        self.rename_speaker_as(id, from, to, remember_voice, false)
+        self.rename_speaker_as(id, from, to, remember_voice, NamedBy::User)
     }
 
     /// An AI assistant names a speaker (`crate::assistants::rename_speaker`):
@@ -1022,7 +1040,7 @@ impl Library {
         from: &str,
         to: &str,
     ) -> Result<usize, LibraryError> {
-        self.rename_speaker_as(id, from, to, false, true)
+        self.rename_speaker_as(id, from, to, false, NamedBy::Suggestion)
     }
 
     /// Suggests the names meeting `id`'s notes gave numbered speakers
@@ -1085,18 +1103,19 @@ impl Library {
                 "{label} can't go back to {was}: someone else has that label now"
             )));
         }
-        self.rename_speaker_as(id, label, &was, false, false)?;
+        self.rename_speaker_as(id, label, &was, false, NamedBy::User)?;
         Ok(was)
     }
 
-    fn rename_speaker_as(
+    pub(crate) fn rename_speaker_as(
         &self,
         id: &str,
         from: &str,
         to: &str,
         remember_voice: bool,
-        suggested: bool,
+        by: NamedBy,
     ) -> Result<usize, LibraryError> {
+        let suggested = by != NamedBy::User;
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         if !exists(&tx, id)? {
@@ -1143,8 +1162,9 @@ impl Library {
         )?;
         if suggested && !into_named {
             tx.execute(
-                "INSERT INTO suggested_speakers (meeting_id, label, was) VALUES (?1, ?2, ?3)",
-                params![id, to, was],
+                "INSERT INTO suggested_speakers (meeting_id, label, was, by_voice)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![id, to, was, by == NamedBy::Voice],
             )?;
         }
         tx.commit()?;

@@ -292,6 +292,7 @@ mod tests {
                 words: Vec::new(),
             }],
             vocabulary: Vec::new(),
+            unconfirmed: Vec::new(),
         };
         let mut results = vec![
             result("m3", "3 notes"),
