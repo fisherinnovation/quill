@@ -1,6 +1,5 @@
 //! `Transcriber` backed by whisper.cpp through the `whisper-rs` bindings.
 
-use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -120,14 +119,17 @@ impl WhisperTranscriber {
             fit_encoder: use_gpu && backend == Some("Metal"),
         })
     }
-}
 
-impl Transcriber for WhisperTranscriber {
-    fn transcribe(
+    /// Transcribes `audio`: the recording itself, or speech cut out of it
+    /// as `regions` says. Each of Whisper's segments comes back as the
+    /// lines it's split into at long pauses (see
+    /// [`vad::split_at_long_pauses`]), on the recording's timeline.
+    fn run(
         &self,
-        pcm_16k_mono: &[f32],
+        audio: &[f32],
+        regions: Option<&[vad::Region]>,
         opts: &TranscribeOptions,
-    ) -> Result<Vec<Segment>, SttError> {
+    ) -> Result<Vec<Heard>, SttError> {
         // A state holds the scratch buffers for one transcription. Creating one
         // per call keeps `&self` shareable across threads; if this shows up in
         // dictation latency we can pool states instead.
@@ -186,27 +188,6 @@ impl Transcriber for WhisperTranscriber {
             );
         }
 
-        // With VAD, transcribe only the speech, packed together; `regions`
-        // remembers where each piece came from. `Cow` lets the no-VAD path
-        // borrow the caller's samples instead of copying them.
-        let (audio, regions) = match &self.vad {
-            Some(vad) => {
-                let ranges = vad::detect_shared(vad, pcm_16k_mono)?;
-                if ranges.is_empty() {
-                    return Ok(Vec::new());
-                }
-                // Meetings drop long silences outright; dictation keeps its
-                // pauses (see `vad::trim`).
-                let (audio, regions) = if opts.short_clip {
-                    vad::trim(pcm_16k_mono, &ranges)
-                } else {
-                    vad::pack(pcm_16k_mono, &ranges)
-                };
-                (Cow::Owned(audio), Some(regions))
-            }
-            None => (Cow::Borrowed(pcm_16k_mono), None),
-        };
-
         // The encoder processes a 30 s window (1500 frames of 20 ms) unless
         // told otherwise. On Metal that's ~0.6 s for any clip, so for short
         // ones it's sized to the clip plus 3 s of margin: a 3 s dictation
@@ -226,7 +207,7 @@ impl Transcriber for WhisperTranscriber {
                 // one, in a separate state: reusing this one left its encoder
                 // sized for 30 s and the decode came out garbled.
                 let mut detect = self.ctx.create_state()?;
-                detect.pcm_to_mel(&audio, self.threads)?;
+                detect.pcm_to_mel(audio, self.threads)?;
                 let (id, _) = detect.lang_detect(0, self.threads)?;
                 tracing::debug!(language = ?whisper_rs::get_lang_str(id), "detected language");
                 if let Some(language) = whisper_rs::get_lang_str(id) {
@@ -235,16 +216,22 @@ impl Transcriber for WhisperTranscriber {
             }
             params.set_audio_ctx(i32::try_from(frames).unwrap_or(1500));
         }
-        state.full(params, &audio)?;
+        state.full(params, audio)?;
 
-        let mut segments = Vec::new();
+        let mut lines = Vec::new();
         let eot = self.ctx.token_eot();
         for segment in state.as_iter() {
             let text = segment.to_str_lossy()?.trim().to_string();
             if !has_words(&text) {
                 continue;
             }
-            let to_audio = |start: u64, end: u64| match &regions {
+            let texts: Vec<f32> = (0..segment.n_tokens())
+                .filter_map(|i| segment.get_token(i))
+                .filter(|t| t.token_id() < eot)
+                .map(|t| t.token_data().plog)
+                .collect();
+            let logprob = texts.iter().sum::<f32>() / texts.len().max(1) as f32;
+            let to_audio = |start: u64, end: u64| match regions {
                 Some(regions) => vad::map_segment(start, end, regions),
                 None => (start, end),
             };
@@ -276,14 +263,18 @@ impl Transcriber for WhisperTranscriber {
                 speaker: None,
                 words,
             };
-            match &regions {
-                Some(regions) => segments.extend(vad::split_at_long_pauses(segment, regions)),
-                None => segments.push(segment),
-            }
+            lines.push(Heard {
+                lines: match regions {
+                    Some(regions) => vad::split_at_long_pauses(segment, regions),
+                    None => vec![segment],
+                },
+                logprob,
+            });
         }
         if fit {
+            let segments = Heard::all(lines);
             let before = segments.len();
-            segments = without_repeats(segments);
+            let segments = without_repeats(segments);
             if segments.len() < before {
                 // Counts only: dictated text stays out of the logs.
                 tracing::debug!(
@@ -291,8 +282,170 @@ impl Transcriber for WhisperTranscriber {
                     "dropped repeated segments"
                 );
             }
+            lines = segments
+                .into_iter()
+                .map(|s| Heard {
+                    lines: vec![s],
+                    logprob: 0.0,
+                })
+                .collect();
         }
+        Ok(lines)
+    }
+
+    /// A meeting's `heard` (from [`Self::run`] over all its speech), with
+    /// the speech either side of every silence of [`APART_MS`] or more
+    /// transcribed apart where one of Whisper's segments spanned it.
+    ///
+    /// The speech is packed with the silences cut short, so a Whisper
+    /// segment can hold words said minutes apart, and its word times (no
+    /// DTW) aren't good enough to put each word on the right side. A
+    /// meeting with one sentence from the user at 5:57, after faint sounds
+    /// at 0:03 and 2:30, had its first words at 0:03 and 2:30, among the
+    /// other people's lines. Transcribed on its own, each stretch keeps its
+    /// own words. Only stretches a segment spans are redone: in scripted
+    /// calls, none to a third of them, or all of them with heavy echo left
+    /// on the mic.
+    ///
+    /// On its own, a faint sound can come out as words ("Thank you."). A
+    /// line from a redone stretch is dropped when Whisper was unsure of it
+    /// ([`UNSURE_LOGPROB`]) and most of its words weren't in what the first
+    /// pass heard there.
+    fn apart(
+        &self,
+        pcm: &[f32],
+        ranges: &[(usize, usize)],
+        heard: Vec<Heard>,
+        opts: &TranscribeOptions,
+    ) -> Result<Vec<Segment>, SttError> {
+        let islands = vad::islands(ranges, APART_MS * vad::SAMPLES_PER_MS);
+        let island = |ms: u64| vad::island_at(ms, ranges, &islands);
+        // Each segment's first and last stretch.
+        let spans: Vec<(usize, usize)> = heard
+            .iter()
+            .map(|h| match (h.lines.first(), h.lines.last()) {
+                (Some(first), Some(last)) => {
+                    let from = island(first.start_ms);
+                    (from, island(last.end_ms.saturating_sub(1)).max(from))
+                }
+                _ => (0, 0),
+            })
+            .collect();
+        let mut redo = vec![false; islands.len()];
+        for &(from, to) in &spans {
+            if from != to {
+                redo[from..=to].fill(true);
+            }
+        }
+        if !redo.contains(&true) {
+            return Ok(Heard::all(heard));
+        }
+        // What the first pass heard in each stretch that's redone.
+        let mut first_pass: Vec<Vec<String>> = vec![Vec::new(); islands.len()];
+        let mut segments: Vec<Segment> = Vec::new();
+        for (h, &(from, to)) in heard.into_iter().zip(&spans) {
+            if redo[from] {
+                for words in &mut first_pass[from..=to] {
+                    words.extend(h.words());
+                }
+            } else {
+                segments.extend(h.lines);
+            }
+        }
+        // Progress was reported for the whole track already.
+        let quiet = TranscribeOptions {
+            progress: None,
+            ..opts.clone()
+        };
+        let (mut redone, mut dropped) = (0, 0);
+        for (i, &(first, last)) in islands.iter().enumerate() {
+            if !redo[i] {
+                continue;
+            }
+            let (audio, regions) = vad::pack(pcm, &ranges[first..=last]);
+            for h in self.run(&audio, Some(&regions), &quiet)? {
+                if h.made_up(&first_pass[i]) {
+                    dropped += 1;
+                } else {
+                    segments.extend(h.lines);
+                }
+            }
+            redone += 1;
+        }
+        // Counts only.
+        tracing::info!(
+            redone,
+            of = islands.len(),
+            dropped,
+            "transcribed stretches apart"
+        );
+        segments.sort_by_key(|s| s.start_ms);
         Ok(segments)
+    }
+}
+
+/// One of Whisper's segments: the lines it's split into, and how sure
+/// Whisper was of its words (their mean log probability).
+struct Heard {
+    lines: Vec<Segment>,
+    logprob: f32,
+}
+
+impl Heard {
+    fn all(heard: Vec<Heard>) -> Vec<Segment> {
+        heard.into_iter().flat_map(|h| h.lines).collect()
+    }
+
+    fn words(&self) -> impl Iterator<Item = String> + '_ {
+        self.lines.iter().flat_map(|l| plain_words(&l.text))
+    }
+
+    /// Whether Whisper made this up, hearing a stretch on its own that it
+    /// found no words in before (`first_pass`, the words it heard there
+    /// with the rest of the speech around it): it's unsure of it, and most
+    /// of its words are new.
+    fn made_up(&self, first_pass: &[String]) -> bool {
+        let words: Vec<String> = self.words().collect();
+        let known = words.iter().filter(|w| first_pass.contains(w)).count();
+        self.logprob < UNSURE_LOGPROB && known * 2 < words.len()
+    }
+}
+
+/// Speech this far apart (ms) is never left in one Whisper segment (see
+/// [`WhisperTranscriber::apart`]). As much as the issue allows a line to
+/// come early; 5 s redid as many stretches in the scripted calls.
+const APART_MS: usize = 2_000;
+
+/// Below this mean log probability, Whisper wasn't sure of a segment's
+/// words. On faint sounds heard on their own, the words it made up ("Thank
+/// you.", "He didn't have that.") came out at -0.65 to -0.86; real short
+/// replies ("Yeah.", "Got it.") at -0.37 and above.
+const UNSURE_LOGPROB: f32 = -0.5;
+
+impl Transcriber for WhisperTranscriber {
+    fn transcribe(
+        &self,
+        pcm_16k_mono: &[f32],
+        opts: &TranscribeOptions,
+    ) -> Result<Vec<Segment>, SttError> {
+        // With VAD, transcribe only the speech, packed together; the regions
+        // remember where each piece came from.
+        let Some(vad) = &self.vad else {
+            return Ok(Heard::all(self.run(pcm_16k_mono, None, opts)?));
+        };
+        let ranges = vad::detect_shared(vad, pcm_16k_mono)?;
+        if ranges.is_empty() {
+            return Ok(Vec::new());
+        }
+        if opts.short_clip {
+            // Dictation keeps its pauses (see `vad::trim`).
+            let (audio, regions) = vad::trim(pcm_16k_mono, &ranges);
+            return Ok(Heard::all(self.run(&audio, Some(&regions), opts)?));
+        }
+        // Meetings drop long silences outright.
+        let (audio, regions) = vad::pack(pcm_16k_mono, &ranges);
+        let heard = self.run(&audio, Some(&regions), opts)?;
+        self.apart(pcm_16k_mono, &ranges, heard, opts)
     }
 
     fn speech_end(&self, pcm: &[f32]) -> Option<Duration> {
@@ -311,23 +464,12 @@ impl Transcriber for WhisperTranscriber {
 /// up" match), and one after the first with more words than its time
 /// allows.
 fn without_repeats(segments: Vec<Segment>) -> Vec<Segment> {
-    let words = |text: &str| -> Vec<String> {
-        text.split_whitespace()
-            .map(|w| {
-                w.chars()
-                    .filter(|c| c.is_alphanumeric())
-                    .flat_map(char::to_lowercase)
-                    .collect::<String>()
-            })
-            .filter(|w| !w.is_empty())
-            .collect()
-    };
     let mut kept: Vec<Segment> = Vec::with_capacity(segments.len());
     // What's kept so far, as one run of letters and digits.
     let mut before = String::new();
     let mut previous: Vec<String> = Vec::new();
     for segment in segments {
-        let these = words(&segment.text);
+        let these = plain_words(&segment.text);
         let letters = these.concat();
         let repeat = !these.is_empty()
             && (previous.ends_with(&these) || (these.len() >= 3 && before.contains(&letters)));
@@ -340,6 +482,20 @@ fn without_repeats(segments: Vec<Segment>) -> Vec<Segment> {
         }
     }
     kept
+}
+
+/// `text`'s words in lowercase, letters and digits only ("Friday," is
+/// "friday").
+fn plain_words(text: &str) -> Vec<String> {
+    text.split_whitespace()
+        .map(|w| {
+            w.chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(char::to_lowercase)
+                .collect::<String>()
+        })
+        .filter(|w| !w.is_empty())
+        .collect()
 }
 
 /// Far faster than anyone speaks. In 334 clips, segments Whisper heard came
@@ -467,6 +623,22 @@ mod tests {
         // The first segment's end time is often far off, so it's never judged.
         let first = vec![segment(0, 500, "Okay, I just gave it a run and it works.")];
         assert_eq!(without_repeats(first.clone()), first);
+    }
+
+    #[test]
+    fn unsure_new_words_on_their_own_are_made_up() {
+        let heard = |text: &str, logprob| Heard {
+            lines: vec![segment(0, 1_000, text)],
+            logprob,
+        };
+        let first_pass: Vec<String> = plain_words("Yeah. Right, that makes sense.");
+        // Sure of it, or heard before: kept.
+        assert!(!heard("Got it.", -0.04).made_up(&first_pass));
+        assert!(!heard("Yeah.", -0.37).made_up(&first_pass));
+        assert!(!heard("Right, that makes sense.", -0.9).made_up(&first_pass));
+        // Unsure, and words the first pass didn't hear there: dropped.
+        assert!(heard("Thank you.", -0.77).made_up(&first_pass));
+        assert!(heard("He didn't have that.", -0.86).made_up(&[]));
     }
 
     #[test]

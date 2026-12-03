@@ -131,3 +131,61 @@ fn finds_where_speech_ends() {
     let no_vad = WhisperTranscriber::load(&model, &WhisperConfig::default()).unwrap();
     assert!(no_vad.speech_end(&pcm).is_none());
 }
+
+/// Issue #101: the user silent for minutes with faint sounds on their
+/// mic, then speaking. Packed together, Whisper heard the faint sounds next
+/// to the speech and the first words landed on them, minutes early.
+///
+/// Run with
+/// `QUILL_TEST_MODEL=… QUILL_TEST_VAD_MODEL=… cargo test -p quill-stt --test whisper_smoke -- --ignored`.
+#[test]
+#[ignore = "needs QUILL_TEST_MODEL and QUILL_TEST_VAD_MODEL"]
+fn speech_after_a_long_silence_keeps_its_words() {
+    let model = PathBuf::from(std::env::var("QUILL_TEST_MODEL").expect("set QUILL_TEST_MODEL"));
+    let vad =
+        PathBuf::from(std::env::var("QUILL_TEST_VAD_MODEL").expect("set QUILL_TEST_VAD_MODEL"));
+    let wav = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/jfk.wav");
+    let jfk = quill_audio::load_for_stt(&wav).unwrap();
+
+    // 6 minutes of quiet, with faint garbled speech (the clip backwards at
+    // a twentieth of its volume) for 0.8 s at 0:03 and 2:30, then the clip
+    // at 5:57.
+    const RATE: usize = 16_000;
+    let mut pcm = vec![0.0_f32; 357 * RATE];
+    for at in [3 * RATE, 150 * RATE] {
+        let garbled = jfk[RATE..RATE + RATE * 4 / 5].iter().rev();
+        for (sample, v) in pcm[at..].iter_mut().zip(garbled) {
+            *sample = v * 0.05;
+        }
+    }
+    pcm.extend(&jfk);
+
+    let config = WhisperConfig {
+        vad_model: Some(vad),
+        ..WhisperConfig::default()
+    };
+    let transcriber = WhisperTranscriber::load(&model, &config).unwrap();
+    let opts = TranscribeOptions {
+        language: Some("en".into()),
+        ..Default::default()
+    };
+    let segments = transcriber.transcribe(&pcm, &opts).unwrap();
+
+    // The faint sounds can come out as words of their own (as they did
+    // before), but none of the speech's, and the speech starts on time.
+    let (speech, early): (Vec<_>, Vec<_>) = segments.iter().partition(|s| s.start_ms >= 356_000);
+    let text = |segments: &[&quill_stt::Segment]| {
+        segments
+            .iter()
+            .map(|s| s.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let heard = text(&speech);
+    assert!(heard.starts_with("and so"), "{heard}");
+    let early = text(&early);
+    for word in ["fellow", "americans", "country"] {
+        assert!(!early.contains(word), "{early}");
+    }
+}

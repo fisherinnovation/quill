@@ -286,6 +286,28 @@ pub(crate) fn split_at_long_pauses(segment: Segment, regions: &[Region]) -> Vec<
         .collect()
 }
 
+/// Speech ranges in groups that a pause of `gap` samples or more separates:
+/// each group's first and last index into `ranges`.
+pub(crate) fn islands(ranges: &[(usize, usize)], gap: usize) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for (i, &(start, _)) in ranges.iter().enumerate() {
+        match out.last_mut() {
+            Some((_, last)) if start - ranges[*last].1 < gap => *last = i,
+            _ => out.push((i, i)),
+        }
+    }
+    out
+}
+
+/// Which of `islands` (over `ranges`) the time `ms` falls in, or the
+/// nearest one before it (the first if it's before all of them).
+pub(crate) fn island_at(ms: u64, ranges: &[(usize, usize)], islands: &[(usize, usize)]) -> usize {
+    let sample = usize::try_from(ms).unwrap_or(usize::MAX / SAMPLES_PER_MS) * SAMPLES_PER_MS;
+    islands
+        .partition_point(|&(first, _)| ranges[first].0 <= sample)
+        .saturating_sub(1)
+}
+
 fn ms(samples: usize) -> u64 {
     (samples / SAMPLES_PER_MS) as u64
 }
@@ -406,5 +428,28 @@ mod tests {
             ..pieces[0].clone()
         };
         assert_eq!(split_at_long_pauses(whole.clone(), &regions), [whole]);
+    }
+
+    #[test]
+    fn speech_is_grouped_by_long_silences() {
+        let s = |secs: f32| (secs * 16_000.0) as usize;
+        // Speech at 0–1 s, 1.5–2 s, 10–11 s and 11.5–12 s, and 60–61 s.
+        let ranges = [
+            (s(0.0), s(1.0)),
+            (s(1.5), s(2.0)),
+            (s(10.0), s(11.0)),
+            (s(11.5), s(12.0)),
+            (s(60.0), s(61.0)),
+        ];
+        let islands = islands(&ranges, s(2.0));
+        assert_eq!(islands, [(0, 1), (2, 3), (4, 4)]);
+        let at = |ms| island_at(ms, &ranges, &islands);
+        assert_eq!(at(500), 0);
+        // In the silence after the first group: still the first.
+        assert_eq!(at(5_000), 0);
+        assert_eq!(at(11_700), 1);
+        assert_eq!(at(60_500), 2);
+        assert_eq!(at(90_000), 2);
+        assert!(super::islands(&[], s(2.0)).is_empty());
     }
 }
