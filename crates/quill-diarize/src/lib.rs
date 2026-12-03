@@ -528,9 +528,18 @@ pub fn speaker_count(turns: &[Turn]) -> usize {
     turns.iter().map(|t| t.speaker + 1).max().unwrap_or(0)
 }
 
+/// A silence between two words at least this long is a place the speaker
+/// can change (see [`label_segments`]).
+pub const PAUSE_MS: u64 = 300;
+
+/// A change of speaker inside a phrase, for a stretch shorter than this, is
+/// taken for diarization's mistake (see [`label_segments`]).
+pub const SLIP_MS: u64 = 1500;
+
 /// Labels transcript segments with who was speaking, using
 /// `name(speaker)` for the label, and splits a segment where the speaker
-/// changes.
+/// changes. Give it one track's segments in order: a phrase can run on
+/// from one segment into the next.
 ///
 /// Whisper's segments often straddle a change of speaker: a quick answer,
 /// or a reply that starts as the question ends. A segment with
@@ -540,14 +549,25 @@ pub fn speaker_count(turns: &[Turn]) -> usize {
 /// talks most during the segment gets all of it. A segment no turn overlaps
 /// takes the nearest turn within a second; otherwise its label is left
 /// alone.
+///
+/// People change at a sentence end or a pause, so the words are then read
+/// as phrases, cut at sentence ends and silences of [`PAUSE_MS`]. Inside a
+/// phrase, a stretch given to someone else for less than [`SLIP_MS`] ("They
+/// do about 40" · "thousand orders a month") goes to whoever says most of
+/// the phrase. A longer one stays: someone cut in, and speech recognition
+/// didn't end the sentence.
 pub fn label_segments(
     segments: &[Segment],
     turns: &[Turn],
     name: impl Fn(usize) -> String,
 ) -> Vec<Segment> {
     const NEAREST_MS: u64 = 1000;
-    let mut out = Vec::with_capacity(segments.len());
+    // Each segment's words (or the segment itself, without word times) with
+    // who says them; `None` for a segment nobody is heard near.
+    let mut units: Vec<Unit> = Vec::new();
+    let mut ranges: Vec<std::ops::Range<usize>> = Vec::with_capacity(segments.len());
     for segment in segments {
+        let from = units.len();
         let near: Vec<&Turn> = turns
             .iter()
             .filter(|t| gap(t, segment) <= NEAREST_MS)
@@ -557,29 +577,59 @@ pub fn label_segments(
                 .min_by_key(|t| gap(t, segment))
                 .map(|t| t.speaker)
         });
-        let Some(whole) = whole else {
+        if segment.words.is_empty() || whole.is_none() {
+            units.push(Unit::of(
+                &segment.text,
+                segment.start_ms,
+                segment.end_ms,
+                whole,
+            ));
+        } else if let Some(mut current) = whole {
+            for word in &segment.words {
+                let heard = word.text.chars().any(char::is_alphanumeric);
+                // A word timed to an instant still counts where it falls.
+                let end_ms = word.end_ms.max(word.start_ms + 1);
+                if heard && let Some(s) = most_talk(&near, word.start_ms, end_ms, Some(current)) {
+                    current = s;
+                }
+                units.push(Unit::of(
+                    &word.text,
+                    word.start_ms,
+                    word.end_ms,
+                    Some(current),
+                ));
+            }
+        }
+        ranges.push(from..units.len());
+    }
+    settle_slips(&mut units);
+
+    let mut out = Vec::with_capacity(segments.len());
+    for (segment, range) in segments.iter().zip(ranges) {
+        let units = &units[range];
+        let Some(whole) = units.iter().find_map(|u| u.speaker) else {
             out.push(segment.clone());
             continue;
         };
+        if segment.words.is_empty() {
+            out.push(Segment {
+                speaker: Some(name(whole)),
+                ..segment.clone()
+            });
+            continue;
+        }
         // Runs of words by one speaker.
         let mut runs: Vec<(usize, Vec<&Word>)> = Vec::new();
-        let mut current = whole;
-        for word in &segment.words {
-            let heard = word.text.chars().any(char::is_alphanumeric);
-            // A word timed to an instant still counts where it falls.
-            let end_ms = word.end_ms.max(word.start_ms + 1);
-            if heard && let Some(s) = most_talk(&near, word.start_ms, end_ms, Some(current)) {
-                current = s;
-            }
+        for (word, unit) in segment.words.iter().zip(units) {
+            let speaker = unit.speaker.unwrap_or(whole);
             match runs.last_mut() {
-                Some((s, run)) if *s == current => run.push(word),
-                _ => runs.push((current, vec![word])),
+                Some((s, run)) if *s == speaker => run.push(word),
+                _ => runs.push((speaker, vec![word])),
             }
         }
         if runs.len() < 2 {
-            let speaker = runs.first().map_or(whole, |(s, _)| *s);
             out.push(Segment {
-                speaker: Some(name(speaker)),
+                speaker: Some(name(whole)),
                 ..segment.clone()
             });
             continue;
@@ -605,6 +655,91 @@ pub fn label_segments(
         }
     }
     out
+}
+
+/// A word (or a segment without word times) and who says it, for
+/// [`label_segments`].
+struct Unit {
+    start_ms: u64,
+    end_ms: u64,
+    /// Letters and digits: how much is said. Word times are too rough to
+    /// weigh by (the first few words of a line often share its start).
+    letters: usize,
+    ends_sentence: bool,
+    speaker: Option<usize>,
+}
+
+impl Unit {
+    fn of(text: &str, start_ms: u64, end_ms: u64, speaker: Option<usize>) -> Self {
+        let text = text.trim_end_matches(['"', '\'', ')', ']', '\u{201d}', '\u{2019}', ' ']);
+        Self {
+            start_ms,
+            end_ms,
+            letters: text.chars().filter(|c| c.is_alphanumeric()).count(),
+            ends_sentence: text.ends_with(['.', '?', '!', '\u{2026}']),
+            speaker,
+        }
+    }
+}
+
+/// Reads `units` as phrases, cut at sentence ends, silences of
+/// [`PAUSE_MS`] and units nobody is heard saying, and gives each phrase's
+/// stretches by someone else shorter than [`SLIP_MS`] to whoever says most
+/// of it (see [`label_segments`]).
+fn settle_slips(units: &mut [Unit]) {
+    let mut start = 0;
+    for i in 0..units.len() {
+        let cut = match units.get(i + 1) {
+            None => true,
+            Some(next) => {
+                units[i].ends_sentence
+                    || next.start_ms.saturating_sub(units[i].end_ms) >= PAUSE_MS
+                    || units[i].speaker.is_none()
+                    || next.speaker.is_none()
+            }
+        };
+        if cut {
+            settle_phrase(&mut units[start..=i]);
+            start = i + 1;
+        }
+    }
+}
+
+/// Gives a phrase's stretches by someone else shorter than [`SLIP_MS`] to
+/// whoever says most of it (the first of them, on a tie).
+fn settle_phrase(phrase: &mut [Unit]) {
+    let mut said: Vec<(usize, usize)> = Vec::new();
+    for unit in phrase.iter() {
+        let Some(speaker) = unit.speaker else {
+            continue;
+        };
+        match said.iter_mut().find(|(s, _)| *s == speaker) {
+            Some((_, letters)) => *letters += unit.letters,
+            None => said.push((speaker, unit.letters)),
+        }
+    }
+    if said.len() < 2 {
+        return;
+    }
+    let most = said.iter().map(|&(_, n)| n).max().unwrap_or(0);
+    let Some(&(main, _)) = said.iter().find(|&&(_, n)| n == most) else {
+        return;
+    };
+    let mut i = 0;
+    while i < phrase.len() {
+        let speaker = phrase[i].speaker;
+        let mut j = i;
+        while j < phrase.len() && phrase[j].speaker == speaker {
+            j += 1;
+        }
+        let span = phrase[j - 1].end_ms.saturating_sub(phrase[i].start_ms);
+        if speaker.is_some_and(|s| s != main) && span < SLIP_MS {
+            for unit in &mut phrase[i..j] {
+                unit.speaker = Some(main);
+            }
+        }
+        i = j;
+    }
 }
 
 /// Who talks most between `start_ms` and `end_ms`, if anyone does; on a
@@ -852,13 +987,113 @@ mod tests {
 
     #[test]
     fn a_word_goes_to_whoever_says_most_of_it() {
-        let segment = timed(&[("so", 0, 300), ("would", 300, 600), ("you", 600, 1000)]);
-        // The change comes 100 ms into "you".
+        let segment = timed(&[("So", 0, 300), ("would?", 300, 600), ("Yes.", 600, 1000)]);
+        // The change comes 100 ms into "Yes.".
         let turns = [turn(0, 700, 0), turn(700, 1000, 1)];
         let out = label_segments(&[segment], &turns, |s| format!("S{s}"));
         assert_eq!(
             lines(&out),
-            [(0, 600, "S0", "so would"), (600, 1000, "S1", "you")]
+            [(0, 600, "S0", "So would?"), (600, 1000, "S1", "Yes.")]
+        );
+    }
+
+    #[test]
+    fn a_phrase_isnt_split_between_speakers() {
+        // From #99: diarization changes speaker a word or two into a phrase.
+        let segment = timed(&[
+            ("Okay.", 0, 400),
+            ("They're", 500, 700),
+            ("in", 700, 800),
+            ("the", 800, 900),
+            ("process", 900, 1300),
+            ("of", 1300, 1400),
+            ("migrating", 1400, 1900),
+            ("to", 1900, 2000),
+            ("the", 2000, 2100),
+            ("new", 2100, 2300),
+            ("platform.", 2300, 2900),
+        ]);
+        let turns = [turn(0, 450, 0), turn(450, 1300, 1), turn(1300, 2900, 0)];
+        let out = label_segments(&[segment], &turns, |s| format!("S{s}"));
+        assert_eq!(
+            lines(&out),
+            [(
+                0,
+                2900,
+                "S0",
+                "Okay. They're in the process of migrating to the new platform."
+            )]
+        );
+
+        // And across two of Whisper's segments, with no pause between.
+        let first = timed(&[
+            ("They", 0, 200),
+            ("do", 200, 400),
+            ("about", 400, 700),
+            ("40", 700, 1000),
+        ]);
+        let second = timed(&[
+            ("thousand", 1000, 1500),
+            ("orders", 1500, 1900),
+            ("a", 1900, 2000),
+            ("month.", 2000, 2500),
+        ]);
+        let turns = [turn(0, 1000, 1), turn(1000, 2500, 0)];
+        let out = label_segments(&[first, second], &turns, |s| format!("S{s}"));
+        assert_eq!(
+            lines(&out),
+            [
+                (0, 1000, "S0", "They do about 40"),
+                (1000, 2500, "S0", "thousand orders a month."),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_change_at_a_pause_or_a_long_one_stays() {
+        // A change at a pause, mid-sentence: someone else picks up.
+        let segment = timed(&[
+            ("We", 0, 200),
+            ("could", 200, 500),
+            ("ship", 1000, 1300),
+            ("it", 1300, 1400),
+            ("Friday.", 1400, 1900),
+        ]);
+        let turns = [turn(0, 600, 0), turn(900, 1900, 1)];
+        let out = label_segments(&[segment], &turns, |s| format!("S{s}"));
+        assert_eq!(
+            lines(&out),
+            [
+                (0, 500, "S0", "We could"),
+                (1000, 1900, "S1", "ship it Friday.")
+            ]
+        );
+
+        // Cutting in, both for longer than a slip, with no sentence end
+        // between: kept.
+        let segment = timed(&[
+            ("So", 0, 300),
+            ("the", 300, 400),
+            ("plan", 400, 800),
+            ("for", 800, 900),
+            ("the", 900, 1000),
+            ("launch", 1000, 1500),
+            ("is", 1500, 1700),
+            ("no", 1700, 2000),
+            ("wait", 2000, 2400),
+            ("we", 2400, 2600),
+            ("never", 2600, 3000),
+            ("agreed", 3000, 3500),
+            ("that", 3500, 3800),
+        ]);
+        let turns = [turn(0, 1700, 0), turn(1700, 3800, 1)];
+        let out = label_segments(&[segment], &turns, |s| format!("S{s}"));
+        assert_eq!(
+            lines(&out),
+            [
+                (0, 1700, "S0", "So the plan for the launch is"),
+                (1700, 3800, "S1", "no wait we never agreed that"),
+            ]
         );
     }
 
