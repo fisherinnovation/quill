@@ -333,7 +333,7 @@ pub fn turns(segments: &[Segment]) -> Vec<Segment> {
 }
 
 /// Longest pause (ms) inside a line of a saved transcript (see [`lines`]).
-pub const LINE_MAX_GAP_MS: u64 = 2_000;
+pub const LINE_MAX_GAP_MS: u64 = 2_500;
 /// A line this long (ms) ends at its next sentence end…
 pub const LINE_SOFT_LEN_MS: u64 = 30_000;
 /// …and one this long ends anyway.
@@ -603,8 +603,8 @@ mod tests {
             said(ME, 1_280_400, 1_280_800, "clean,"),
             said(ME, 1_281_000, 1_281_300, "right?"),
             said(ME, 1_281_300, 1_281_600, "Okay."),
-            // 2.4 s later: a new line.
-            said(ME, 1_284_000, 1_285_000, "So."),
+            // 3 s later: a new line.
+            said(ME, 1_284_600, 1_285_400, "So."),
             said("Lee", 1_285_500, 1_286_000, "Mm-hm."),
             said(ME, 1_286_200, 1_287_000, "Anyway,"),
         ];
@@ -622,7 +622,7 @@ mod tests {
                     Some(ME),
                     "it's a simple idea, right? We have like three tiers, raw, clean, right? Okay."
                 ),
-                (1_284_000, 1_285_000, Some(ME), "So."),
+                (1_284_600, 1_285_400, Some(ME), "So."),
                 (1_285_500, 1_286_000, Some("Lee"), "Mm-hm."),
                 (1_286_200, 1_287_000, Some(ME), "Anyway,"),
             ]
