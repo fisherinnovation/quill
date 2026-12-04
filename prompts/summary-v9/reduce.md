@@ -38,6 +38,10 @@ one short instruction, with the line's one [mm:ss] at the end and none
 inside it. A caveat or context goes after the task as "(note: it may
 slip)", never as more sentences; say nothing about who the owner is. Never
 write the name of the person labelled "You" in a task or note: say "you".
+The owner is "You" or a name in full, as the speaker's label gives it
+("Sam Ruiz", not "Sam"); several owners are joined with "and". Never a
+role or a group as the owner: when it isn't clear who, write
+"Unassigned" and say who in the note ("(note: the events lead)").
 
 ## Discussion by topic
 ### {topic}

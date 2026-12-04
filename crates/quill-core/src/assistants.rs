@@ -158,8 +158,8 @@ pub struct ActionFilter {
     pub until: Option<Date>,
     /// `Some(true)`: only the user's own; `Some(false)`: only other people's.
     pub mine: Option<bool>,
-    /// Only items whose owner includes this, ignoring case: "priya" finds
-    /// "Priya and Dan".
+    /// Only items one of whose owners includes this, ignoring case: "priya"
+    /// finds "Priya Shah and Dan".
     pub owner: Option<String>,
     /// At most this many, newest meeting first.
     pub limit: Option<usize>,
@@ -186,9 +186,9 @@ pub fn action_items(
                 .is_none_or(|until| day.is_some_and(|d| d <= until))
             && filter.mine.is_none_or(|mine| mine == a.mine)
             && owner.as_ref().is_none_or(|o| {
-                a.owner
-                    .as_ref()
-                    .is_some_and(|owner| owner.to_lowercase().contains(o.as_str()))
+                a.owners
+                    .iter()
+                    .any(|owner| owner.to_lowercase().contains(o.as_str()))
             })
     });
     Ok(items.take(filter.limit.unwrap_or(usize::MAX)).collect())

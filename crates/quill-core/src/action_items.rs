@@ -30,18 +30,20 @@ pub struct Parsed {
 
 /// The action items in a meeting's notes, in order. Placeholders ("None",
 /// "No action items were assigned") aren't items. `you_as` is the name the
-/// notes call the user by, which a task or note says as "you" (#114).
-pub fn parse(markdown: &str, you_as: Option<&str>) -> Vec<Parsed> {
+/// notes call the user by, which a task or note says as "you" (#114), and
+/// `labels` the meeting's speakers, whose names owners are given in full
+/// ([`resolve_owners`], #113).
+pub fn parse(markdown: &str, you_as: Option<&str>, labels: &[String]) -> Vec<Parsed> {
     let Some(body) = section(markdown, "action items") else {
         return Vec::new();
     };
     body.lines()
         .filter(|line| is_item(line))
-        .filter_map(|line| parse_item(line, you_as))
+        .filter_map(|line| parse_item(line, you_as, labels))
         .collect()
 }
 
-fn parse_item(line: &str, you_as: Option<&str>) -> Option<Parsed> {
+fn parse_item(line: &str, you_as: Option<&str>, labels: &[String]) -> Option<Parsed> {
     let text = strip_marker(line.trim());
     // A task-list box, which some notes have: "[ ] …", "[x] …".
     let text = ["[ ] ", "[x] ", "[X] "]
@@ -122,6 +124,10 @@ fn parse_item(line: &str, you_as: Option<&str>) -> Option<Parsed> {
         }
         None => (None, false),
     };
+    let (owners, described) = resolve_owners(owner.as_deref().unwrap_or(""), labels, you_as);
+    if let Some(described) = described {
+        notes.insert(0, described);
+    }
     let note = notes
         .iter()
         .map(|n| as_you(&plain(n), you_as))
@@ -129,7 +135,7 @@ fn parse_item(line: &str, you_as: Option<&str>) -> Option<Parsed> {
         .collect::<Vec<_>>()
         .join("; ");
     Some(Parsed {
-        owner: owner.filter(|o| !o.is_empty() && !is_no_owner(o)),
+        owner: (!owners.is_empty()).then(|| join_names(&owners)),
         task,
         note: (!note.is_empty()).then_some(note),
         due: due.map(|d| plain(strip_label(d))).filter(|d| !d.is_empty()),
@@ -256,11 +262,13 @@ fn is_commentary(text: &str) -> bool {
 }
 
 /// "and **Sam** — link up…" after a first owner: the other owners, as
-/// they follow it (" and Sam", ", Sam and Dana"), and the rest. Only when
+/// they follow it (" and Sam", ", Sam and Dana", " / Sam"), and the rest. Only when
 /// what comes before the dash reads like names.
 fn more_owners(rest: &str) -> Option<(String, &str)> {
     let t = rest.trim_start();
-    let connector = ["and ", "& ", ", "].iter().find(|c| t.starts_with(**c))?;
+    let connector = ["and ", "& ", ", ", "/ "]
+        .iter()
+        .find(|c| t.starts_with(**c))?;
     let (names, after) = t.split_once(" — ").or_else(|| t.split_once(" – "))?;
     let names = names.replace("**", "");
     if !looks_like_names(names[connector.len()..].trim()) {
@@ -680,6 +688,170 @@ fn is_you(who: &str, you_as: Option<&str>) -> bool {
     who == "you" || who == "me" || name.as_deref() == Some(&*who) || first == Some(&*who)
 }
 
+/// Who an item is for, as names, from `owner` as the notes wrote it
+/// (#113), and what of it described someone rather than naming them, for
+/// the item's note:
+/// - shared owners come apart however they're joined ("Lee Park / Sam
+///   Ruiz", "Lee, Sam and Dana");
+/// - a speaker's label is written as the label is ("sam ruiz");
+/// - a first name or surname alone is the one speaker it fits ("Sam" is
+///   Sam Ruiz when Sam Ruiz spoke and no other Sam did);
+/// - "another participant" in a 1:1 is the one other person;
+/// - a description ("Events lead", "Team", "another participant who
+///   flagged it") isn't an owner: it goes to the note, and "unassigned"
+///   and the like go nowhere.
+///
+/// The user ("You", "Me" or `you_as`) stays as written.
+pub fn resolve_owners(
+    owner: &str,
+    labels: &[String],
+    you_as: Option<&str>,
+) -> (Vec<String>, Option<String>) {
+    let named: Vec<&String> = labels
+        .iter()
+        .filter(|l| crate::speakers::rememberable(l))
+        .collect();
+    // Everyone on the call but the user.
+    let others: Vec<&String> = labels
+        .iter()
+        .filter(|l| {
+            ![crate::meeting::ME, crate::meeting::OTHERS, "You"]
+                .iter()
+                .any(|r| l.eq_ignore_ascii_case(r))
+        })
+        .collect();
+    let mut names: Vec<String> = Vec::new();
+    let mut described: Vec<&str> = Vec::new();
+    for who in owners(owner) {
+        let lower = who.to_lowercase();
+        let participant = [
+            "another participant",
+            "other participant",
+            "the other participant",
+            "participant",
+        ]
+        .iter()
+        .any(|p| lower.starts_with(p));
+        let name = if is_you(who, you_as) {
+            Some(who.to_string())
+        } else if let Some(label) = labels.iter().find(|l| l.eq_ignore_ascii_case(who)) {
+            Some(label.clone())
+        } else if participant && others.len() == 1 {
+            Some(others[0].clone())
+        } else if is_no_owner(who) || participant {
+            if participant && lower.contains(' ') && !is_no_owner(who) {
+                described.push(who);
+            }
+            None
+        } else if let Some(full) = one_speaker(who, &named) {
+            Some(full.clone())
+        } else if is_person(who) {
+            Some(who.to_string())
+        } else {
+            described.push(who);
+            None
+        };
+        if let Some(name) = name
+            && !names.iter().any(|n| n.eq_ignore_ascii_case(&name))
+        {
+            names.push(name);
+        }
+    }
+    let described = (!described.is_empty()).then(|| described.join("; "));
+    (names, described)
+}
+
+/// The one speaker whose name `who`, one word, is the first name or
+/// surname of.
+fn one_speaker<'a>(who: &str, named: &[&'a String]) -> Option<&'a String> {
+    if who.contains(' ') {
+        return None;
+    }
+    let mut fits = named.iter().filter(|l| {
+        let words: Vec<&str> = l.split_whitespace().collect();
+        words.len() >= 2
+            && [words[0], words[words.len() - 1]]
+                .iter()
+                .any(|w| w.eq_ignore_ascii_case(who))
+    });
+    match (fits.next(), fits.next()) {
+        (Some(label), None) => Some(label),
+        _ => None,
+    }
+}
+
+/// Reads like a person's name rather than a description of someone: one
+/// to four capitalized words ("de", "van" and the like aside), none of
+/// them a word for a role or a group ("Team", "Events lead").
+fn is_person(who: &str) -> bool {
+    const PARTICLES: &[&str] = &[
+        "de", "da", "di", "del", "van", "von", "der", "den", "le", "la", "bin", "al", "el",
+    ];
+    const ROLES: &[&str] = &[
+        "team",
+        "teams",
+        "everyone",
+        "everybody",
+        "all",
+        "both",
+        "group",
+        "lead",
+        "leads",
+        "manager",
+        "managers",
+        "owner",
+        "speaker",
+        "speakers",
+        "attendee",
+        "attendees",
+        "side",
+        "vendor",
+        "vendors",
+        "customer",
+        "customers",
+        "client",
+        "clients",
+        "someone",
+        "somebody",
+        "other",
+        "others",
+        "another",
+        "the",
+        "our",
+        "their",
+        "us",
+        "we",
+        "they",
+        "unclear",
+        "unknown",
+        "who",
+    ];
+    let words: Vec<&str> = who.split_whitespace().collect();
+    crate::speakers::speaker_name(who).is_some()
+        && (1..=4).contains(&words.len())
+        && words.iter().all(|w| {
+            let lower = w.to_lowercase();
+            !ROLES.contains(&lower.as_str())
+                && (w.starts_with(char::is_uppercase) || PARTICLES.contains(&lower.as_str()))
+        })
+}
+
+/// "Lee", "Lee and Sam", "Lee, Sam and Dana": how an item's owners are
+/// stored, so [`owner_names`] gives them back.
+fn join_names<S: AsRef<str>>(names: &[S]) -> String {
+    let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
+    match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => names.concat(),
+    }
+}
+
+/// An owner as stored ("You, Sam Ruiz and Lee Park") as a list of names,
+/// for filtering by person (#113).
+pub fn owner_names(owner: &str) -> Vec<String> {
+    owners(owner).into_iter().map(str::to_string).collect()
+}
+
 /// "Priya, Dan and you" → ["Priya", "Dan", "you"].
 fn owners(owner: &str) -> Vec<&str> {
     owner
@@ -706,10 +878,7 @@ pub fn you_first(owner: &str, you_as: Option<&str>) -> String {
         you
     };
     names.insert(0, you);
-    match names.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-        _ => names.join(""),
-    }
+    join_names(&names)
 }
 
 /// The date a due phrase means, said in a meeting on `on`: "Thursday",
@@ -963,7 +1132,7 @@ mod tests {
 
     /// Items read without knowing the user's name.
     fn parse(markdown: &str) -> Vec<Parsed> {
-        super::parse(markdown, None)
+        super::parse(markdown, None, &[])
     }
 
     fn notes(items: &str) -> String {
@@ -1111,7 +1280,7 @@ mod tests {
              - **Dana (support lead)** — share the churn numbers — next week [30:00]\n\
              - **Lee** — ask Jordan Ellis's team about Dr. Kim's numbers [31:00]\n",
         );
-        let items = super::parse(&md, Some("Jordan Ellis"));
+        let items = super::parse(&md, Some("Jordan Ellis"), &[]);
         // Task, note, due date, and where it was said.
         type Item<'a> = (&'a str, Option<&'a str>, Option<&'a str>, Option<u64>);
         let got: Vec<Item> = items
@@ -1176,13 +1345,78 @@ mod tests {
         // The user's name leading a task, and someone else's left alone.
         let md = notes("- **Sam** — Jordan Ellis to sign off; Jordan Elliot drafts\n");
         assert_eq!(
-            super::parse(&md, Some("Jordan Ellis"))[0].task,
+            super::parse(&md, Some("Jordan Ellis"), &[])[0].task,
             "You to sign off; Jordan Elliot drafts"
         );
         // Without the user's name, it stays as written.
         assert_eq!(
             parse(&notes("- **Lee** — ask Jordan Ellis\n"))[0].task,
             "ask Jordan Ellis"
+        );
+    }
+
+    #[test]
+    fn owners_are_the_speakers_full_names_never_descriptions() {
+        // #113's reproduce: a three-person call with a shared item, one
+        // for someone called by first name, and one for someone described
+        // by role.
+        let labels: Vec<String> = ["Me", "Sam Ruiz", "Lee Park", "Speaker 3"]
+            .map(String::from)
+            .to_vec();
+        let md = notes(
+            "- **You** and **Sam** — draft the rollout plan — by Friday [01:00]\n\
+             - **Sam** — send the vendor list [02:00]\n\
+             - **Events lead (speaker unclear)** — book the venue [03:00]\n\
+             - **Lee Park / Sam Ruiz** — pair on the importer [04:00]\n\
+             - **lee park** — review the doc [05:00]\n\
+             - **Another participant who flagged it to the vendor** — chase the invoice\n\
+             - **Team** — update the wiki\n\
+             - **Dana** — share the numbers\n\
+             - **Unassigned** — pick a date\n",
+        );
+        let items = super::parse(&md, None, &labels);
+        let got: Vec<(Option<&str>, Option<&str>)> = items
+            .iter()
+            .map(|i| (i.owner.as_deref(), i.note.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (Some("You and Sam Ruiz"), None),
+                (Some("Sam Ruiz"), None),
+                (None, Some("Events lead; speaker unclear")),
+                (Some("Lee Park and Sam Ruiz"), None),
+                (Some("Lee Park"), None),
+                (
+                    None,
+                    Some("Another participant who flagged it to the vendor")
+                ),
+                (None, Some("Team")),
+                // Not on the call, but a name: kept as written.
+                (Some("Dana"), None),
+                (None, None),
+            ]
+        );
+        assert_eq!(
+            owner_names("You, Sam Ruiz and Lee Park"),
+            ["You", "Sam Ruiz", "Lee Park"]
+        );
+        // Two Sams on the call: a first name alone stays as it is.
+        let two = ["Sam Ruiz".to_string(), "Sam Okafor".to_string()];
+        assert_eq!(resolve_owners("Sam", &two, None).0, ["Sam"]);
+        assert_eq!(resolve_owners("Okafor", &two, None).0, ["Sam Okafor"]);
+        // In a 1:1, "another participant" is the other person, named or not.
+        for other in ["Dana Ortiz", "Speaker 1"] {
+            let one_to_one = ["Me".to_string(), other.to_string()];
+            assert_eq!(
+                resolve_owners("Another participant", &one_to_one, None),
+                (vec![other.to_string()], None)
+            );
+        }
+        // The user, by any of their names, stays as written.
+        assert_eq!(
+            resolve_owners("Jordan Ellis and Sam", &labels, Some("Jordan Ellis")).0,
+            ["Jordan Ellis", "Sam Ruiz"]
         );
     }
 
