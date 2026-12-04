@@ -346,7 +346,7 @@ fn is_acronym(term: &str) -> bool {
 }
 
 /// Byte ranges of the words of `text`, as split by whitespace.
-fn word_spans(text: &str) -> Vec<(usize, usize)> {
+pub(crate) fn word_spans(text: &str) -> Vec<(usize, usize)> {
     let mut spans = Vec::new();
     let mut start = None;
     for (i, c) in text.char_indices() {
