@@ -38,6 +38,9 @@ pub struct SummaryPrompts {
     /// in the transcript that are Quill's suggestions, which the user hasn't
     /// confirmed (see [`unconfirmed_note`]). From v9.
     pub unconfirmed: bool,
+    /// Whether `chunk` also takes `date`, so each part can work out "next
+    /// year" or "in Q1" against the meeting's date. From v9.
+    pub dated_parts: bool,
 }
 
 // `concat!(env!("CARGO_MANIFEST_DIR"), ...)` builds an absolute path at
@@ -62,6 +65,7 @@ pub const SUMMARY_V1: SummaryPrompts = SummaryPrompts {
     speaker_names: false,
     you: false,
     unconfirmed: false,
+    dated_parts: false,
 };
 
 /// v2: resolves "I/you/we" relative to each speaker (v1 once reversed who
@@ -77,6 +81,7 @@ pub const SUMMARY_V2: SummaryPrompts = SummaryPrompts {
     speaker_names: false,
     you: false,
     unconfirmed: false,
+    dated_parts: false,
 };
 
 /// v3: understands voice-separated speakers ("Speaker 1", …) and names the
@@ -91,6 +96,7 @@ pub const SUMMARY_V3: SummaryPrompts = SummaryPrompts {
     speaker_names: false,
     you: false,
     unconfirmed: false,
+    dated_parts: false,
 };
 
 /// v4: given the user's vocabulary (names and terms speech recognition
@@ -105,6 +111,7 @@ pub const SUMMARY_V4: SummaryPrompts = SummaryPrompts {
     speaker_names: false,
     you: false,
     unconfirmed: false,
+    dated_parts: false,
 };
 
 /// v5: decisions split into decided, direction given and proposed; action
@@ -121,6 +128,7 @@ pub const SUMMARY_V5: SummaryPrompts = SummaryPrompts {
     speaker_names: false,
     you: false,
     unconfirmed: false,
+    dated_parts: false,
 };
 
 /// v6: links a name to a numbered speaker only when they're handed the
@@ -137,6 +145,7 @@ pub const SUMMARY_V6: SummaryPrompts = SummaryPrompts {
     speaker_names: true,
     you: false,
     unconfirmed: false,
+    dated_parts: false,
 };
 
 /// v7: the recorder is labelled "You", so the notes have no "Me" to copy
@@ -153,6 +162,7 @@ pub const SUMMARY_V7: SummaryPrompts = SummaryPrompts {
     speaker_names: true,
     you: true,
     unconfirmed: false,
+    dated_parts: false,
 };
 
 /// v8: faithful to what was said: keeps the cause a speaker stressed, one
@@ -170,6 +180,7 @@ pub const SUMMARY_V8: SummaryPrompts = SummaryPrompts {
     speaker_names: true,
     you: true,
     unconfirmed: false,
+    dated_parts: false,
 };
 
 /// v9: names Quill suggested (matched by voice, or an assistant's) are used
@@ -186,6 +197,7 @@ pub const SUMMARY_V9: SummaryPrompts = SummaryPrompts {
     speaker_names: true,
     you: true,
     unconfirmed: true,
+    dated_parts: true,
 };
 
 /// The version used by default.
@@ -464,22 +476,22 @@ mod tests {
             }
             vars
         };
+        let mut part = with(&[
+            ("part", "1"),
+            ("parts", "2"),
+            ("range", "00:00–30:00"),
+            ("transcript", "t"),
+        ]);
+        if p.dated_parts {
+            part.push(("date", "d"));
+        }
         render(p.system, &[]).unwrap();
         render(
             p.single,
             &with(&[("date", "d"), ("duration", "1 min"), ("transcript", "t")]),
         )
         .unwrap();
-        render(
-            p.chunk,
-            &with(&[
-                ("part", "1"),
-                ("parts", "2"),
-                ("range", "00:00–30:00"),
-                ("transcript", "t"),
-            ]),
-        )
-        .unwrap();
+        render(p.chunk, &part).unwrap();
         render(
             p.reduce,
             &with(&[

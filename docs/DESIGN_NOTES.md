@@ -525,6 +525,30 @@ decision someone might otherwise undo.
   start priming every guest's name. The 500-term cap still applies, with
   the vocabulary first.
 
+- **Periods said relative to the meeting (#111).** In a November 2026
+  meeting, "H1 next year" was written "H1 2026", already past, and a
+  planning month still to come was called "closed". The model has the
+  date (in the title of `single` and `reduce`), but v9's only years rule
+  was for short years ("into 28"), and a long meeting's parts had no date
+  at all. v9 (still unshipped) now has a rule to work out "next year",
+  "next quarter", H1/H2, Q1–Q4 and months against the meeting's date and
+  to check every period in the notes against it, and `chunk` takes the
+  date too (`SummaryPrompts::dated_parts`). As a backstop,
+  `periods::in_the_future` reads each period in the notes ("H1 2026",
+  "Q1 of 2026", "January 15, 2026", a bare year) and moves it on a year
+  when it had ended by the meeting (within the year before it: older
+  ones are more likely meant), the speaker didn't say the year, and the
+  line the note cites speaks of it as still to come: "next year" right
+  after it, or "in", "by" and the like before it in a clause in the
+  future tense ("we'll", "going to", "planning") with no past tense
+  ("was", "did", "ago"). A bare year of the meeting's own year moves only
+  when the cited line says "next year" and not "this year". The check
+  needs a cited line, so a period that moves carries over to the lines
+  that cite nothing (the TL;DR, the title); a bare year doesn't, as it
+  may be another year. Fiscal years are left alone, since when they start
+  isn't known. "In Q1" said in November without a tense ("Q1 is the
+  launch") isn't moved: the prompt has to get that one.
+
 ## Daily summaries
 
 On the Meetings page, a day with two or more meetings that have notes gets

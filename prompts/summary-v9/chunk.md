@@ -1,6 +1,6 @@
-Below is part {{part}} of {{parts}} of a meeting transcript ({{range}}).
-The other parts are being processed separately, so this part may start or end
-mid-discussion.
+Below is part {{part}} of {{parts}} of a meeting transcript ({{range}}) from
+a meeting on {{date}}. The other parts are being processed separately, so
+this part may start or end mid-discussion.
 
 Extract detailed notes from this part only, as Markdown bullets under these
 headings: Topics discussed, Decisions (decided, direction given by whom, or
@@ -9,7 +9,9 @@ proposed but not agreed), Action items (owner — task — due date, marked
 (verbatim, max 2, from the other people rather than the recorder,
 including any of them saying plainly how they feel about the work).
 
-Keep names, numbers and dates exactly as stated, the cause or reason a
+Keep names, numbers and dates exactly as stated (with a period said
+relative to the meeting's date, like "next year" or "in Q1", worked out
+against it), the cause or reason a
 speaker stressed, one concrete example (an anecdote, named examples, a
 number) per claim, and whether something is past ("used to", "no
 longer") or current. End each decision, action item and flagged
