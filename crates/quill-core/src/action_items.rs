@@ -98,6 +98,15 @@ fn parse_item(line: &str, you_as: Option<&str>, labels: &[String]) -> Option<Par
         notes.extend(more.map(str::to_string));
         d
     });
+    // No due date of its own: one said in the task ("send the deck before
+    // the end of this week") is the due date (#112).
+    let (task, due) = match due {
+        Some(due) => (task.to_string(), Some(due.to_string())),
+        None => match due_in_task(task) {
+            Some((task, due)) => (task, Some(due)),
+            None => (task.to_string(), None),
+        },
+    };
     let task = as_you(&plain(task.trim_matches(SEPARATORS)), you_as);
     if task.is_empty() || (owner.is_none() && is_placeholder(&task)) {
         return None;
@@ -138,10 +147,62 @@ fn parse_item(line: &str, you_as: Option<&str>, labels: &[String]) -> Option<Par
         owner: (!owners.is_empty()).then(|| join_names(&owners)),
         task,
         note: (!note.is_empty()).then_some(note),
-        due: due.map(|d| plain(strip_label(d))).filter(|d| !d.is_empty()),
+        due: due
+            .map(|d| plain(strip_label(&d)).trim_matches(SEPARATORS).to_string())
+            .filter(|d| !d.is_empty()),
         committed: !(suggested_first || suggested_last || suggested_owner),
         source_ms,
     })
+}
+
+/// Words a due date said inside a task starts with: "by Friday", "before
+/// the end of this week", "today", "next Tuesday". A weekday or a date
+/// alone doesn't count ("review the Monday deck").
+const DUE_STARTS: &[&str] = &[
+    "by", "before", "until", "till", "on", "next", "this", "today", "tonight", "tomorrow", "eod",
+    "eow", "cob", "in", "within", "due", "end", "ahead", "sometime", "between", "no",
+];
+
+/// A due date said in `task` rather than after it, and the task without
+/// it: "send the deck before the end of this week" → ("send the deck",
+/// "before the end of this week") (#112). The longest phrase from one of
+/// [`DUE_STARTS`] that [`due_date`] reads. One the task leans on
+/// ("prepare for next Tuesday's meeting") stays in the task too, and the
+/// due date is the day ("next Tuesday").
+fn due_in_task(task: &str) -> Option<(String, String)> {
+    // Any day will do: this only asks whether the words are a date.
+    let day = jiff::civil::date(2026, 1, 5);
+    let spans = crate::vocabulary::word_spans(task);
+    let bare = |w: &str| {
+        w.trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase()
+    };
+    for (i, &(start, _)) in spans.iter().enumerate() {
+        if !DUE_STARTS.contains(&bare(&task[start..spans[i].1]).as_str()) {
+            continue;
+        }
+        for &(_, end) in spans[i..].iter().rev() {
+            let phrase = task[start..end].trim_end_matches(['.', ',', ';', ':']);
+            if due_date(phrase, day).is_none() {
+                continue;
+            }
+            for apostrophe in ["'s", "\u{2019}s"] {
+                if let Some((on, _)) = phrase.split_once(apostrophe)
+                    && on.trim().contains(' ')
+                    && due_date(on, day).is_some()
+                {
+                    return Some((task.to_string(), on.trim().to_string()));
+                }
+            }
+            let rest = format!(
+                "{} {}",
+                task[..start].trim_end_matches(SEPARATORS),
+                task[end..].trim_start_matches(SEPARATORS)
+            );
+            return Some((rest.trim().to_string(), phrase.to_string()));
+        }
+    }
+    None
 }
 
 /// What the notes put after a name Quill suggested (from summary-v9).
@@ -598,7 +659,7 @@ fn abbreviation(before: &str) -> bool {
     word.chars().count() <= 1
         || [
             "mr", "mrs", "ms", "dr", "st", "vs", "e.g", "i.e", "etc", "approx", "no", "inc", "ltd",
-            "jr", "sr",
+            "jr", "sr", "a.m", "p.m",
         ]
         .contains(&word.as_str())
 }
@@ -895,7 +956,13 @@ pub fn due_date(text: &str, on: Date) -> Option<Date> {
     let mut t = strip_label(text.trim())
         .to_lowercase()
         .replace(['.', ',', '"', '\u{201C}', '\u{201D}'], " ");
-    t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    t = without_clock_times(&t);
+    // "next Tuesday's meeting": the day it's for (#112).
+    if let Some((day, _)) = t.split_once("'s").or_else(|| t.split_once("\u{2019}s"))
+        && let Some(date) = due_date(day, on)
+    {
+        return Some(date);
+    }
     // Until none is left: "by end of day on Monday", "hopefully by the end
     // of this week".
     loop {
@@ -921,6 +988,9 @@ pub fn due_date(text: &str, on: Date) -> Option<Date> {
             "close of business ",
             "end of business ",
             "eob ",
+            "ahead of ",
+            "in time for ",
+            "between ",
         ] {
             if let Some(rest) = t.strip_prefix(prefix) {
                 t = rest.to_string();
@@ -977,7 +1047,73 @@ pub fn due_date(text: &str, on: Date) -> Option<Date> {
         }
         return Some(date);
     }
-    calendar_date(t, on)
+    if let Some(date) = calendar_date(t, on) {
+        return Some(date);
+    }
+    // A range or a choice, "Monday or Tuesday", "between the 3rd and the
+    // 5th": the earlier (#112).
+    [" or ", " and ", " to ", " - "].iter().find_map(|sep| {
+        let (a, b) = t.split_once(sep)?;
+        Some(due_date(a, on)?.min(due_date(b, on)?))
+    })
+}
+
+/// `t` (lower case, periods as spaces) without times of day and time
+/// zones: "by 3 p m eastern today" is "today", "today at 15:30" is
+/// "today". A due date is a day (#112).
+fn without_clock_times(t: &str) -> String {
+    const ZONES: &[&str] = &[
+        "eastern", "pacific", "central", "mountain", "et", "pt", "ct", "mt", "est", "edt", "pst",
+        "pdt", "cst", "cdt", "mst", "mdt", "utc", "gmt", "bst", "cet", "cest", "time",
+    ];
+    let words: Vec<&str> = t.split_whitespace().collect();
+    let number = |w: &str| {
+        (1..=5).contains(&w.len())
+            && w.starts_with(|c: char| c.is_ascii_digit())
+            && w.chars().all(|c| c.is_ascii_digit() || c == ':')
+    };
+    let mut keep = vec![true; words.len()];
+    let mut i = 0;
+    while i < words.len() {
+        let w = words[i];
+        let glued = ["am", "pm"]
+            .iter()
+            .any(|s| w.strip_suffix(s).is_some_and(number));
+        // How many words the time takes: "3pm", "3 pm", "3 p m", "15:30".
+        let len = if glued || w == "noon" || w == "midnight" {
+            1
+        } else if number(w) {
+            match (words.get(i + 1), words.get(i + 2)) {
+                (Some(&("am" | "pm")), _) => 2,
+                (Some(&("a" | "p")), Some(&"m")) => 3,
+                _ => usize::from(w.contains(':')),
+            }
+        } else {
+            0
+        };
+        if len == 0 {
+            i += 1;
+            continue;
+        }
+        let mut end = i + len;
+        // Then a time zone, "eastern (time)".
+        while end < words.len() && ZONES.contains(&words[end]) {
+            end += 1;
+        }
+        keep[i..end].fill(false);
+        // "at 3pm", "by noon": the word before goes with it.
+        if i > 0 && matches!(words[i - 1], "at" | "around" | "by") {
+            keep[i - 1] = false;
+        }
+        i = end;
+    }
+    words
+        .iter()
+        .zip(&keep)
+        .filter(|(_, k)| **k)
+        .map(|(w, _)| *w)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Friday of `on`'s week, `weeks` later; from a weekend, the coming Friday.
@@ -1418,6 +1554,96 @@ mod tests {
             resolve_owners("Jordan Ellis and Sam", &labels, Some("Jordan Ellis")).0,
             ["Jordan Ellis", "Sam Ruiz"]
         );
+    }
+
+    #[test]
+    fn due_dates_said_in_the_task_are_its_due_date() {
+        // #112: every phrase the feedback round found in tasks. A Monday.
+        let on = jiff::civil::date(2026, 11, 30);
+        let items = parse(&notes(
+            "- **You** — send the deck before the end of this week [12:04]. Sam said it may slip\n\
+             - **Sam** — file the report today [09:28],\n\
+             - **Lee** — send the numbers by 3 p.m. Eastern today\n\
+             - **Lee** — call the vendor tomorrow morning\n\
+             - **Dana** — review the contract on Monday\n\
+             - **Dana** — prepare slides for next Tuesday's meeting\n\
+             - **Sam** — draft the brief before Tuesday\n\
+             - **You** — book the room by end of week\n\
+             - **You** — review the Monday deck\n\
+             - **Lee** — put it in the doc, by Friday the 4th\n\
+             - **Sam** — fix the build — today [09:28],\n",
+        ));
+        let got: Vec<(&str, Option<&str>, Option<String>)> = items
+            .iter()
+            .map(|i| {
+                (
+                    i.task.as_str(),
+                    i.due.as_deref(),
+                    i.due
+                        .as_deref()
+                        .and_then(|d| due_date(d, on))
+                        .map(|d| d.to_string()),
+                )
+            })
+            .collect();
+        let item = |task, due: Option<&'static str>, date: Option<&str>| {
+            (task, due, date.map(str::to_string))
+        };
+        assert_eq!(
+            got,
+            [
+                item(
+                    "send the deck",
+                    Some("before the end of this week"),
+                    Some("2026-12-04")
+                ),
+                item("file the report", Some("today"), Some("2026-11-30")),
+                item(
+                    "send the numbers",
+                    Some("by 3 p.m. Eastern today"),
+                    Some("2026-11-30")
+                ),
+                item(
+                    "call the vendor",
+                    Some("tomorrow morning"),
+                    Some("2026-12-01")
+                ),
+                // Said on a Monday: the coming one, as "Thursday" always is.
+                item("review the contract", Some("on Monday"), Some("2026-12-07")),
+                item(
+                    "prepare slides for next Tuesday's meeting",
+                    Some("next Tuesday"),
+                    Some("2026-12-08")
+                ),
+                item(
+                    "draft the brief",
+                    Some("before Tuesday"),
+                    Some("2026-12-01")
+                ),
+                item("book the room", Some("by end of week"), Some("2026-12-04")),
+                // A weekday alone, as part of the task, isn't a due date.
+                item("review the Monday deck", None, None),
+                item(
+                    "put it in the doc",
+                    Some("by Friday the 4th"),
+                    Some("2026-12-04")
+                ),
+                item("fix the build", Some("today"), Some("2026-11-30")),
+            ]
+        );
+        assert_eq!(items[0].note.as_deref(), Some("Sam said it may slip"));
+        // Ranges and choices are the earlier day; times of day go.
+        let due = |t: &str| due_date(t, on).map(|d| d.to_string());
+        assert_eq!(due("Tuesday or Wednesday").as_deref(), Some("2026-12-01"));
+        assert_eq!(
+            due("between Thursday and Friday").as_deref(),
+            Some("2026-12-03")
+        );
+        assert_eq!(due("today at 3pm").as_deref(), Some("2026-11-30"));
+        assert_eq!(due("by noon tomorrow").as_deref(), Some("2026-12-01"));
+        assert_eq!(due("Friday 5:30 pm PT").as_deref(), Some("2026-12-04"));
+        assert_eq!(due("in a week").as_deref(), Some("2026-12-07"));
+        assert_eq!(due("the doc and Monday"), None);
     }
 
     #[test]

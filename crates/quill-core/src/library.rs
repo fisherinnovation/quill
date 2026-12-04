@@ -387,6 +387,11 @@ ALTER TABLE suggested_speakers ADD COLUMN by_voice INTEGER NOT NULL DEFAULT 0;
 -- notes (see `Library::init`): tasks without timestamps, commentary or the
 -- user's name (#114), and owners as the speakers' full names (#113).
 ",
+    "
+-- No schema change. Action items are read again from each meeting's latest
+-- notes (see `Library::init`): a due date said in the task is its due date,
+-- and times of day, possessives and ranges are read as days (#112).
+",
 ];
 
 /// The migration that added `meetings.transcribed`; meetings from before it
@@ -399,8 +404,9 @@ const TRANSCRIBED_MIGRATION: i64 = 6;
 /// suggested items, 19 read hedged and quoted due dates, 21 split owners,
 /// tasks and notes apart and put the user first among owners, 23 kept
 /// timestamps, commentary and the user's name out of tasks (#114) and gave
-/// owners the speakers' full names (#113). Ticks survive the re-read.
-const ACTION_ITEMS_MIGRATION: i64 = 23;
+/// owners the speakers' full names (#113), 24 took due dates out of tasks
+/// (#112). Ticks survive the re-read.
+const ACTION_ITEMS_MIGRATION: i64 = 24;
 
 /// The migration that added `search_items`; each meeting's latest notes are
 /// read into it once (see `Library::init`).

@@ -642,6 +642,21 @@ On the Meetings page, a day with two or more meetings that have notes gets
   a full `you_as` is the user's: v8 writes everyone else's full name.
   Owners stay one string ("You and Sam"), which the MCP owner filter
   already matches by part. Migration 21 adds `note` and reads items again.
+- **Due dates said in the task (#112).** Of 127 items one had a
+  `due_date`: 5 had a `due_text` (one "today [09:28],") and at least 25
+  more had the date only in the task ("today", "by 3 p.m. Eastern today",
+  "before the end of this week", "tomorrow morning", "next Tuesday's
+  meeting"). With no due date of its own, a task's longest phrase that
+  starts with a date word ("by", "before", "on", "next", "today",
+  "tomorrow", "in"…) and reads as a date is taken out into `due_text`
+  (`action_items::due_in_task`); a weekday alone in the task ("review the
+  Monday deck") isn't one. A phrase the task leans on ("prepare for next
+  Tuesday's meeting") stays in it, and the due date is the day.
+  `due_date` now drops times of day and time zones ("3 p m eastern"),
+  reads a possessive as its day, and takes the earlier of a range or a
+  choice ("Tuesday or Wednesday"), when both ends are days. Timestamps and
+  trailing punctuation were already stripped (#114). v9 asks for the day
+  in the due date field. Migration 24 reads items again.
 - **Owners as the speakers' names (#113).** Of 127 items, 13 in 5
   meetings had a first name for an owner whose full name was a speaker's
   label in the same meeting; others had descriptions ("Events lead
