@@ -642,6 +642,23 @@ On the Meetings page, a day with two or more meetings that have notes gets
   a full `you_as` is the user's: v8 writes everyone else's full name.
   Owners stay one string ("You and Sam"), which the MCP owner filter
   already matches by part. Migration 21 adds `note` and reads items again.
+- **Tasks that are only the task (#114).** Of 127 items over MCP, one
+  task ran to 384 characters with two `[mm:ss]` in it and "Timing was
+  mentioned but is unclear in the transcript…", one ended with a sentence
+  saying it was work already under way, and one named the user in the
+  third person; `note` held something in 2. The commentary checks only
+  looked at a task's end. Now every square-bracket timestamp is taken out
+  wherever it is (the first is `source_ms`); a task is its first sentence,
+  and later ones go to `note` (not after "Dr." or an initial); a caveat
+  after the due date or as a dash part ("it may slip", "unclear",
+  "already…", "note: …") goes to `note` and is never read as a due date
+  ("may" is a month); a description in brackets after the owner ("Sam
+  (support lead)") goes to `note`; and the user's full name (`you_as`) in
+  a task or note becomes "you" ("your" for "'s"). Trailing commas, colons,
+  dashes and ellipses come off every field. v9 (unreleased) asks for one
+  short instruction per task, its one timestamp at the end, a caveat as
+  "(note: …)", and "you" for the recorder. Items are read again only when
+  notes are written, so older meetings change when re-summarized.
 
 ## Dictation
 
