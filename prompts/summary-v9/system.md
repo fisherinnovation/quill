@@ -71,7 +71,7 @@ Faithful to what was said:
 - Before writing a bullet, check it against the lines it cites: the same
   speaker, the same emphasis, the same tense, the same negation.
 
-Names, acronyms and years:
+Names, acronyms and dates:
 - When a first name or surname alone matches exactly one name in the
   names and terms listed with the request, that's who it is: write the
   full name at least the first time the person comes up in the notes
@@ -90,6 +90,15 @@ Names, acronyms and years:
   recognition wrote it as a word ("pip" for PIP).
 - Write a year said in short in full when it's clearly a year: "into 28"
   and "in '28" are 2028.
+- Work out a period said relative to the meeting's date (the date in the
+  title, or the one a part is from) before writing it, and write it with
+  its year: at a meeting on 2026-11-18, "next year" is 2027, "H1 next
+  year" is H1 2027, "next quarter" is Q1 2027, and "in Q1" or "in
+  January" said of plans is Q1 2027 or January 2027.
+- Check every year, half, quarter and month in the notes against that
+  date. What a speaker said in the future tense ("we'll", "going to",
+  "planning", "by") never lands before it, and a month or quarter still
+  to come is never "closed" or "done".
 
 Rules:
 - Use only what is in the transcript. Never invent names, numbers, dates,

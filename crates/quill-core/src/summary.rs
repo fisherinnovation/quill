@@ -205,16 +205,18 @@ pub async fn summarize(
             .enumerate()
             .map(|(i, part)| {
                 let range = part_range(&segments[part.start..part.end]);
-                let prompt = render(
-                    prompts.chunk,
-                    &[
-                        ("part", &(i + 1).to_string()),
-                        ("parts", &count),
-                        ("range", &range),
-                        ("transcript", &lines[part.clone()].join("\n")),
-                    ],
-                    note,
-                )?;
+                let (number, text) = ((i + 1).to_string(), lines[part.clone()].join("\n"));
+                let mut vars = vec![
+                    ("part", number.as_str()),
+                    ("parts", count.as_str()),
+                    ("range", range.as_str()),
+                    ("transcript", text.as_str()),
+                ];
+                if prompts.dated_parts {
+                    // So a part can work out "next year" too (#111).
+                    vars.push(("date", date));
+                }
+                let prompt = render(prompts.chunk, &vars, note)?;
                 Ok((range, request(prompt, PART_MAX_TOKENS)))
             })
             .collect::<Result<Vec<_>, SummaryError>>()?;
@@ -293,6 +295,17 @@ pub async fn summarize(
         // A count only: quotes stay out of the logs.
         tracing::info!(dropped, "left quotes about health out of the notes");
     }
+    // "H1 next year" written as this year's H1, which had ended (#111).
+    let markdown = match date.parse::<jiff::civil::Date>() {
+        Ok(on) => {
+            let (markdown, moved) = crate::periods::in_the_future(&markdown, on, segments);
+            if moved > 0 {
+                tracing::info!(moved, "moved periods said of the future on a year");
+            }
+            markdown
+        }
+        Err(_) => markdown,
+    };
     let speakers = if prompts.speaker_names {
         checked_names(pairs, segments, vocabulary, people.you)
     } else {
@@ -1159,6 +1172,42 @@ mod tests {
         assert!((summary.cost_usd.unwrap() - 0.001 * (parts as f64 + 1.0)).abs() < 1e-9);
         // Part notes were cleaned of empty <think> blocks before reducing.
         assert!(!reduce.contains("<think>"));
+        // Each part knows the meeting's date, for "next year" (#111).
+        assert!(
+            requests[0].messages[1]
+                .content
+                .contains("a meeting on 2026-10-11")
+        );
+    }
+
+    #[tokio::test]
+    async fn next_year_in_a_november_call_is_not_this_year() {
+        let provider = FakeProvider {
+            tail: "\n\n## Decisions\n- Hire two engineers in H1 2026. [00:05]",
+            ..fake(100_000)
+        };
+        let said = Segment {
+            start_ms: 5_000,
+            end_ms: 9_000,
+            text: "We'll hire two engineers in H1 next year.".into(),
+            speaker: Some("Speaker 1".into()),
+            words: Vec::new(),
+        };
+        let summary = summarize(
+            &provider,
+            "m",
+            &SUMMARY,
+            &[said],
+            "2026-11-18",
+            &People::default(),
+        )
+        .await
+        .unwrap();
+        assert!(
+            summary.markdown.contains("in H1 2027. [00:05]"),
+            "{}",
+            summary.markdown
+        );
     }
 
     #[tokio::test]
