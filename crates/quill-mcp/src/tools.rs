@@ -302,9 +302,23 @@ impl Server {
     /// Name a person in one meeting's transcript, e.g. "Speaker 2" as
     /// "Dana", when the transcript makes clear who it is: they're handed the
     /// floor by name ("over to you, Dana") and answer, or introduce
-    /// themselves. Not on a mention alone ("thanks, Dana"). In a 1:1 (one
-    /// unnamed speaker besides the user), it's the other attendee of the
-    /// meeting's calendar event, if you can read it: give their full name.
+    /// themselves. Not on a mention alone ("thanks, Dana").
+    ///
+    /// If you can read the user's calendar, the meeting's event (the one
+    /// overlapping its start) helps, in any meeting, not only 1:1s:
+    /// - Someone the transcript shows by first name who matches exactly one
+    ///   attendee gets that attendee's full name ("I'm Ana, from Northwind"
+    ///   is Ana Ruiz). Guests from another email domain than the user's are
+    ///   the ones most often left unnamed, since Quill knows the voices of
+    ///   people the user meets often.
+    /// - By elimination: when one speaker is left unnamed (a label with
+    ///   more than a few lines; see speakers) and one attendee isn't anyone
+    ///   else in the meeting (the user, or a named, recognized or suggested
+    ///   speaker), that's them. A 1:1 is the simplest case. With two or
+    ///   more left on both sides, name only those the transcript tells
+    ///   apart: never pair them up by guessing.
+    /// - A suggested first name can be given in full the same way.
+    ///
     /// Every line of theirs changes. Giving the name of another speaker in
     /// the meeting merges the two, for one person split into two labels. The
     /// name shows in Quill as a suggestion until the user confirms it, and
@@ -468,7 +482,8 @@ fn tick(context: &dyn crate::Context, id: i64, done: bool) -> Result<String, Str
         decided in meetings: search first, then read the meetings that match. Quote the \
         notes or transcript and name the meeting and its date when you rely on them. Names \
         Quill keeps mishearing can go in its vocabulary, and people on a call left as \
-        \"Speaker 2\" can be named, if the user allows it."
+        \"Speaker 2\" can be named, from what's said or the meeting's calendar event, if \
+        the user allows it."
 )]
 impl ServerHandler for Server {}
 

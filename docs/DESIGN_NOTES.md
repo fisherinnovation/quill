@@ -1526,6 +1526,22 @@ On the Meetings page, a day with two or more meetings that have notes gets
   counts. The issue's other source, the 1:1's calendar attendee, is left
   to an assistant that can read the calendar (`rename_speaker`, whose
   description now says so): Quill has no calendar integration (#60).
+- **Calendar guests in group calls (#108).** On a customer call both
+  external guests stayed "Speaker 1" and "Speaker 2". Still no calendar
+  code in Quill (#60, decided again for #106): `rename_speaker`'s
+  description, and the server's instructions, now tell an assistant that
+  can read the calendar how to use the meeting's event in any meeting:
+  a speaker shown by first name (an introduction, being handed the floor)
+  who matches exactly one attendee gets that attendee's full name, with
+  guests from another domain the likeliest to be unnamed; by elimination,
+  the last unnamed speaker with more than a few lines is the last
+  attendee not otherwise accounted for (the user, named, recognized or
+  suggested speakers), the 1:1 rule generalized; two or more left on
+  both sides are never paired up by guessing; and a suggested first name
+  can be given in full. Quill's own notes already suggest a first name
+  from an introduction in the speaker's own turn (`checked_names`), which
+  the assistant can then complete. The names are suggestions until the
+  user confirms them, as before.
 - **Storage:** `known_voices`, `voice_samples` and `meeting_voices` in
   SQLite. `meeting_voices` holds each meeting's people on the call by
   transcript label, kept in step with renames and replaced when speakers are
