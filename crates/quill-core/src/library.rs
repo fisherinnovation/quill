@@ -615,7 +615,10 @@ fn sync_action_items(
         })?;
         rows.collect::<Result<_, _>>()?
     };
-    for (position, item) in action_items::parse(markdown).into_iter().enumerate() {
+    for (position, item) in action_items::parse(markdown, you_as.as_deref())
+        .into_iter()
+        .enumerate()
+    {
         let due_date = item
             .due
             .as_deref()

@@ -23,7 +23,11 @@ empty. Never write "no decisions were made" and then list some.
 - **Owner** (suggested) — a task someone suggested but nobody took on [mm:ss]
 An action item is committed when its owner said they'd do it or agreed when
 asked; mark the rest "(suggested)". Give a due date only if one was
-mentioned, in the speaker's words; otherwise end at the task.
+mentioned, in the speaker's words; otherwise end at the task. The task is
+one short instruction, with the line's one [mm:ss] at the end and none
+inside it. A caveat or context goes after the task as "(note: it may
+slip)", never as more sentences; say nothing about who the owner is. Never
+write the name of the person labelled "You" in a task or note: say "you".
 
 ## Discussion by topic
 ### {topic}

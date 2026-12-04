@@ -29,18 +29,19 @@ pub struct Parsed {
 }
 
 /// The action items in a meeting's notes, in order. Placeholders ("None",
-/// "No action items were assigned") aren't items.
-pub fn parse(markdown: &str) -> Vec<Parsed> {
+/// "No action items were assigned") aren't items. `you_as` is the name the
+/// notes call the user by, which a task or note says as "you" (#114).
+pub fn parse(markdown: &str, you_as: Option<&str>) -> Vec<Parsed> {
     let Some(body) = section(markdown, "action items") else {
         return Vec::new();
     };
     body.lines()
         .filter(|line| is_item(line))
-        .filter_map(parse_item)
+        .filter_map(|line| parse_item(line, you_as))
         .collect()
 }
 
-fn parse_item(line: &str) -> Option<Parsed> {
+fn parse_item(line: &str, you_as: Option<&str>) -> Option<Parsed> {
     let text = strip_marker(line.trim());
     // A task-list box, which some notes have: "[ ] …", "[x] …".
     let text = ["[ ] ", "[x] ", "[X] "]
@@ -49,7 +50,11 @@ fn parse_item(line: &str) -> Option<Parsed> {
         .unwrap_or(text)
         .trim();
 
-    let (text, source_ms) = split_timestamp(text);
+    // Every `[mm:ss]`, wherever the notes put it (#114); the first says
+    // where it was said.
+    let (text, first_ms) = without_timestamps(text);
+    let (text, last_ms) = split_timestamp(&text);
+    let source_ms = first_ms.or(last_ms);
     let (owner, rest) = split_owner(text);
     // "**Alex** and **Sam** — …": the others who share it.
     let (owner, rest) = match owner {
@@ -77,10 +82,21 @@ fn parse_item(line: &str) -> Option<Parsed> {
         notes.push(note.trim().to_string());
         rest = after.trim_start_matches(SEPARATORS).trim();
     }
+    // Commentary after the due date too ("— by Friday — it may slip").
+    let rest = without_commentary(rest, &mut notes);
     let (task, due) = split_due(rest);
     let (task, suggested_last) = without_suggested(task);
     let task = without_commentary(task, &mut notes);
-    let task = plain(task.trim_matches(SEPARATORS));
+    // A task is one sentence: what the notes add after it is commentary
+    // ("He described this as work he's already doing.").
+    let (task, more) = first_sentence(task);
+    notes.extend(more.map(str::to_string));
+    let due = due.map(|d| {
+        let (d, more) = first_sentence(d);
+        notes.extend(more.map(str::to_string));
+        d
+    });
+    let task = as_you(&plain(task.trim_matches(SEPARATORS)), you_as);
     if task.is_empty() || (owner.is_none() && is_placeholder(&task)) {
         return None;
     }
@@ -91,6 +107,14 @@ fn parse_item(line: &str) -> Option<Parsed> {
         Some(o) => {
             let (o, suggested) = without_suggested(&o);
             let o = without_unconfirmed(o);
+            // "Sam (support lead)": who they are isn't their name (#114).
+            let o = match o.strip_suffix(')').and_then(|i| i.rsplit_once('(')) {
+                Some((name, about)) if !name.trim().is_empty() => {
+                    notes.insert(0, about.trim().to_string());
+                    name.trim()
+                }
+                _ => o,
+            };
             (
                 Some(without_commentary(o, &mut notes).to_string()),
                 suggested,
@@ -100,7 +124,7 @@ fn parse_item(line: &str) -> Option<Parsed> {
     };
     let note = notes
         .iter()
-        .map(|n| plain(n))
+        .map(|n| as_you(&plain(n), you_as))
         .filter(|n| !n.is_empty())
         .collect::<Vec<_>>()
         .join("; ");
@@ -150,7 +174,7 @@ fn without_commentary<'a>(text: &'a str, notes: &mut Vec<String>) -> &'a str {
         && is_commentary(&inner[at + 1..])
         && !inner[..at].trim().is_empty()
     {
-        notes.insert(0, inner[at + 1..].trim().to_string());
+        notes.insert(0, note_text(&inner[at + 1..]));
         return without_commentary(&inner[..at], notes);
     }
     let cut = t.rfind(" — ").or_else(|| t.rfind(" – "));
@@ -158,18 +182,35 @@ fn without_commentary<'a>(text: &'a str, notes: &mut Vec<String>) -> &'a str {
         let sep = t[at..].chars().nth(1).map_or(0, char::len_utf8) + 2;
         let part = t[at + sep..].trim();
         if is_commentary(part) && !t[..at].trim().is_empty() {
-            notes.insert(0, part.to_string());
+            notes.insert(0, note_text(part));
             return without_commentary(&t[..at], notes);
         }
     }
     t
 }
 
-/// Reads like who asked for an item or what happened to it, not like the
-/// task: "per Sam", "Lee said it", "Sam didn't respond", "unconfirmed".
+/// A note as the notes wrote it, without the "note:" the prompts put
+/// before one.
+fn note_text(text: &str) -> String {
+    let t = text.trim();
+    match t.get(..5) {
+        Some(label) if label.eq_ignore_ascii_case("note:") => t[5..].trim().to_string(),
+        _ => t.to_string(),
+    }
+}
+
+/// Reads like who asked for an item, what happened to it or a caveat, not
+/// like the task: "per Sam", "Lee said it", "Sam didn't respond",
+/// "unconfirmed", "it may slip", "note: …".
 fn is_commentary(text: &str) -> bool {
     let t = format!(" {} ", text.trim().to_lowercase());
     const STARTS: &[&str] = &[
+        " note:",
+        " if ",
+        " assuming ",
+        " pending ",
+        " though ",
+        " although ",
         " per ",
         " as per ",
         " according to ",
@@ -196,6 +237,20 @@ fn is_commentary(text: &str) -> bool {
         " offered",
         " tentative",
         " no response",
+        // Caveats and asides (#114).
+        " may slip",
+        " might slip",
+        " could slip",
+        " unclear",
+        " uncertain",
+        " not sure",
+        " already ",
+        " not a new commitment",
+        " in the transcript",
+        " was mentioned",
+        " were mentioned",
+        " described ",
+        " caveat",
     ];
     STARTS.iter().any(|s| t.starts_with(s)) || ANYWHERE.iter().any(|w| t.contains(w))
 }
@@ -359,7 +414,7 @@ fn split_due(text: &str) -> (&str, Option<&str>) {
         if says_no_date(due) {
             return (task.trim(), None);
         }
-        if looks_like_a_date(due) {
+        if looks_like_a_date(due) && !is_commentary(due) {
             return (task.trim(), Some(due));
         }
     }
@@ -459,9 +514,134 @@ fn plain(text: &str) -> String {
     text.replace("**", "")
         .replace("__", "")
         .trim()
-        .trim_end_matches(['.', ';'])
+        .trim_end_matches(['.', ';', ',', ':', '\u{2026}', '\u{2014}', '\u{2013}'])
         .trim()
         .to_string()
+}
+
+/// `text` without any `[mm:ss]` in it (`[h:mm:ss]`, or several: "[12:04,
+/// 14:10]"), and the first time. Notes sometimes put them mid-task, or one
+/// per sentence (#114). Other square brackets stay.
+fn without_timestamps(text: &str) -> (String, Option<u64>) {
+    let mut out = String::with_capacity(text.len());
+    let mut first = None;
+    let mut rest = text;
+    while let Some(open) = rest.find('[') {
+        let Some(len) = rest[open..].find(']') else {
+            break;
+        };
+        let close = open + len;
+        let times: Option<Vec<u64>> = rest[open + 1..close]
+            .split([',', ';', '\u{2013}', '\u{2014}', '-'])
+            .flat_map(|p| p.split(" and "))
+            .map(|p| clock_ms(p.trim()))
+            .collect();
+        match times {
+            Some(times) if !times.is_empty() => {
+                out.push_str(rest[..open].trim_end());
+                first = first.or(times.first().copied());
+            }
+            _ => out.push_str(&rest[..=close]),
+        }
+        rest = &rest[close + 1..];
+    }
+    out.push_str(rest);
+    // "(see [12:04])" leaves brackets with nothing in them.
+    let out = out.replace("( )", "").replace("()", "");
+    (out, first)
+}
+
+/// "Send the deck. He said it's already underway." → ("Send the deck",
+/// Some("He said it's already underway.")): a task is one sentence; what
+/// the notes write after it is commentary (#114). A sentence ends at ". ",
+/// "! " or "? " (outside brackets) before a capital, not after an
+/// abbreviation or a single letter ("Dr. Lee", "J. Smith").
+fn first_sentence(text: &str) -> (&str, Option<&str>) {
+    let mut depth = 0i32;
+    for (i, c) in text.char_indices() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            '.' | '!' | '?' if depth <= 0 => {
+                let after = &text[i + 1..];
+                let next = after.trim_start();
+                if after.starts_with(' ')
+                    && next.starts_with(char::is_uppercase)
+                    && !abbreviation(&text[..i])
+                {
+                    let keep = if c == '.' { i } else { i + 1 };
+                    return (text[..keep].trim_end(), Some(next));
+                }
+            }
+            _ => {}
+        }
+    }
+    (text, None)
+}
+
+/// Whether `before` ends in a word a period follows without ending a
+/// sentence.
+fn abbreviation(before: &str) -> bool {
+    let word = before
+        .rsplit(|c: char| c.is_whitespace() || c == '(')
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
+    word.chars().count() <= 1
+        || [
+            "mr", "mrs", "ms", "dr", "st", "vs", "e.g", "i.e", "etc", "approx", "no", "inc", "ltd",
+            "jr", "sr",
+        ]
+        .contains(&word.as_str())
+}
+
+/// `text` with the user's full name (`you_as`, two words or more) as "you",
+/// and "Name's" as "your": tasks and notes never name the user (#114).
+fn as_you(text: &str, you_as: Option<&str>) -> String {
+    let Some(name) = you_as
+        .map(str::trim)
+        .filter(|n| n.split_whitespace().count() > 1)
+    else {
+        return text.to_string();
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        let here = &text[i..];
+        let matches = here
+            .get(..name.len())
+            .is_some_and(|w| w.eq_ignore_ascii_case(name));
+        let starts = text[..i]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric());
+        if matches && starts {
+            let after = &here[name.len()..];
+            let possessive = ["'s", "\u{2019}s"]
+                .into_iter()
+                .find(|p| after.starts_with(p));
+            let ends = after[possessive.map_or(0, str::len)..]
+                .chars()
+                .next()
+                .is_none_or(|c| !c.is_alphanumeric());
+            if ends {
+                let word = if possessive.is_some() { "your" } else { "you" };
+                if out.trim().is_empty() {
+                    let mut w = word.chars();
+                    out.extend(w.next().map(|c| c.to_ascii_uppercase()));
+                    out.push_str(w.as_str());
+                } else {
+                    out.push_str(word);
+                }
+                i += name.len() + possessive.map_or(0, str::len);
+                continue;
+            }
+        }
+        let c = here.chars().next().unwrap_or(' ');
+        out.push(c);
+        i += c.len_utf8();
+    }
+    out
 }
 
 fn is_placeholder(task: &str) -> bool {
@@ -781,6 +961,11 @@ pub(crate) fn similarity(a: &[String], b: &[String]) -> f64 {
 mod tests {
     use super::*;
 
+    /// Items read without knowing the user's name.
+    fn parse(markdown: &str) -> Vec<Parsed> {
+        super::parse(markdown, None)
+    }
+
     fn notes(items: &str) -> String {
         format!(
             "# Sync\n\n## Decisions\n- Ship it\n\n## Action items\n{items}\n## Discussion by topic\n- x\n"
@@ -909,6 +1094,96 @@ mod tests {
         let other = parse(&notes("- Priya (suggested): draft the brief [00:42]\n"));
         assert_eq!(other[0].owner.as_deref(), Some("Priya"));
         assert!(!other[0].committed);
+    }
+
+    #[test]
+    fn tasks_hold_no_timestamps_commentary_or_the_users_name() {
+        // #114, made-up versions of what the feedback round found.
+        let md = notes(
+            "- **You** — send Lee the pricing deck [12:04] and book the review [14:10]. \
+             Timing was mentioned but is unclear in the transcript [15:30].\n\
+             - **Sam** — write up the importer design. He described this as work he \
+             is already doing, not a new commitment [20:00]\n\
+             - **You** — review the security note (already reviewed twice by Jordan \
+             Ellis) — by Friday [22:15]\n\
+             - **Sam** — ship the importer — by Friday — it may slip [25:00]\n\
+             - **Priya** — draft the brief (note: depends on legal) [26:40],\n\
+             - **Dana (support lead)** — share the churn numbers — next week [30:00]\n\
+             - **Lee** — ask Jordan Ellis's team about Dr. Kim's numbers [31:00]\n",
+        );
+        let items = super::parse(&md, Some("Jordan Ellis"));
+        // Task, note, due date, and where it was said.
+        type Item<'a> = (&'a str, Option<&'a str>, Option<&'a str>, Option<u64>);
+        let got: Vec<Item> = items
+            .iter()
+            .map(|i| {
+                (
+                    i.task.as_str(),
+                    i.note.as_deref(),
+                    i.due.as_deref(),
+                    i.source_ms,
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (
+                    "send Lee the pricing deck and book the review",
+                    Some("Timing was mentioned but is unclear in the transcript"),
+                    None,
+                    Some(724_000)
+                ),
+                (
+                    "write up the importer design",
+                    Some("He described this as work he is already doing, not a new commitment"),
+                    None,
+                    Some(1_200_000)
+                ),
+                (
+                    "review the security note",
+                    Some("already reviewed twice by you"),
+                    Some("by Friday"),
+                    Some(1_335_000)
+                ),
+                (
+                    "ship the importer",
+                    Some("it may slip"),
+                    Some("by Friday"),
+                    Some(1_500_000)
+                ),
+                (
+                    "draft the brief",
+                    Some("depends on legal"),
+                    None,
+                    Some(1_600_000)
+                ),
+                (
+                    "share the churn numbers",
+                    Some("support lead"),
+                    Some("next week"),
+                    Some(1_800_000)
+                ),
+                (
+                    "ask your team about Dr. Kim's numbers",
+                    None,
+                    None,
+                    Some(1_860_000)
+                ),
+            ]
+        );
+        assert_eq!(items[5].owner.as_deref(), Some("Dana"));
+        // The user's name leading a task, and someone else's left alone.
+        let md = notes("- **Sam** — Jordan Ellis to sign off; Jordan Elliot drafts\n");
+        assert_eq!(
+            super::parse(&md, Some("Jordan Ellis"))[0].task,
+            "You to sign off; Jordan Elliot drafts"
+        );
+        // Without the user's name, it stays as written.
+        assert_eq!(
+            parse(&notes("- **Lee** — ask Jordan Ellis\n"))[0].task,
+            "ask Jordan Ellis"
+        );
     }
 
     #[test]
