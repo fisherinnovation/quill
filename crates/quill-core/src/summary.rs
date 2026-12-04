@@ -131,6 +131,12 @@ pub async fn summarize(
     let mut segments = crate::meeting::turns(segments);
     // Transcripts saved before acronyms were corrected get them right here.
     crate::vocabulary::spell_acronyms_in(&mut segments, vocabulary);
+    // And misheard surnames ("Dana Kestrel" for Dana Kessler), so the notes
+    // don't repeat them (#109). A count only: names stay out of the logs.
+    let misheard = crate::vocabulary::spell_names_in(&mut segments, vocabulary);
+    if misheard > 0 {
+        tracing::info!(lines = misheard, "spelled misheard names as listed");
+    }
     if prompts.you {
         // "You", so the notes have no "Me" to copy as if it were a name.
         for s in &mut segments {
@@ -276,6 +282,7 @@ pub async fn summarize(
     }
     let markdown = full_name_in_title(&markdown, vocabulary, people.you, &labelled);
     let markdown = without_settled_ties(&markdown, people.you);
+    let markdown = full_surnames(&markdown, vocabulary);
     let markdown = if prompts.unconfirmed {
         mark_unconfirmed(&markdown, &unconfirmed)
     } else {
@@ -366,6 +373,43 @@ fn full_name_in_title(
         Some(full) => format!("# {full} \u{2014} {rest}"),
         None => notes.to_string(),
     }
+}
+
+/// `notes` with the first surname given alone ("Holt's roll-ups") written
+/// as the full name, when exactly one name in `names` has it
+/// ([`crate::vocabulary::full_names`]) and the notes never give it in full
+/// (#109). The prompt asks for this, but models don't always do it. Not in
+/// the title, and only the surname as listed, capitalized, as a word of its
+/// own ("Holt's" counts, "Holton" doesn't).
+fn full_surnames(notes: &str, names: &[String]) -> String {
+    let body_at = notes.find('\n').map_or(notes.len(), |i| i + 1);
+    let mut text = notes.to_string();
+    for full in crate::vocabulary::names(names) {
+        let words: Vec<&str> = full.split_whitespace().collect();
+        let Some(&surname) = words.last() else {
+            continue;
+        };
+        if words.len() < 2
+            || surname.chars().count() < 3
+            || crate::speakers::speaker_name(&full).is_none()
+            || crate::vocabulary::full_names(surname, names) != [full.clone()]
+            || text.to_lowercase().contains(&full.to_lowercase())
+        {
+            continue;
+        }
+        let alone = text[body_at..].match_indices(surname).find(|(i, _)| {
+            let at = body_at + i;
+            let before = text[..at].chars().next_back();
+            let after = text[at + surname.len()..].chars().next();
+            before.is_none_or(|c| !c.is_alphanumeric())
+                && after.is_none_or(|c| !c.is_alphanumeric())
+        });
+        if let Some((i, _)) = alone {
+            let at = body_at + i;
+            text.replace_range(at..at + surname.len(), &full);
+        }
+    }
+    text
 }
 
 /// `notes` without the user (`you`) among the people a name might be in
@@ -1463,6 +1507,31 @@ mod tests {
             full_name_in_title(sam, &names, None, &["Sam Lee", "Sam Ortiz"]),
             sam
         );
+    }
+
+    #[test]
+    fn a_lone_surname_is_written_in_full_once() {
+        // #109: "…and Holt's roll-ups" with Ravi Holt the only Holt listed.
+        let names = [
+            "Ravi Holt".to_string(),
+            "Sam Lee".to_string(),
+            "Ana Lee".to_string(),
+            "Dana Kessler".to_string(),
+        ];
+        let notes = "# Holt \u{2014} billing \u{2014} 2026-12-01\n\n\
+                     - Holton and Holt's roll-ups; Holt ships Friday.\n\
+                     - Lee to review.\n";
+        assert_eq!(
+            full_surnames(notes, &names),
+            "# Holt \u{2014} billing \u{2014} 2026-12-01\n\n\
+             - Holton and Ravi Holt's roll-ups; Holt ships Friday.\n\
+             - Lee to review.\n"
+        );
+        // Given in full somewhere already, or two people with it: unchanged.
+        let full = "# Sync\n\n- Holt agreed.\n- Ravi Holt ships.\n";
+        assert_eq!(full_surnames(full, &names), full);
+        let two = "# Sync\n\n- Lee agreed.\n";
+        assert_eq!(full_surnames(two, &names), two);
     }
 
     #[test]
