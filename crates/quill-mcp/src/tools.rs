@@ -362,7 +362,10 @@ impl Server {
     /// Add names or terms to the user's vocabulary, spelled as they should
     /// be: people's names that transcripts mishear, product and system
     /// names. Notes written from now on use them; existing notes change only
-    /// when summarized again. Terms already there are skipped. Works only if
+    /// when summarized again. A name may end with a short note after a
+    /// dash saying who they are ("Jamie Ortiz - COO"), which tells apart
+    /// two people with the same first name; adding it to a name already
+    /// there sets the note. Other terms already there are skipped. Works only if
     /// the user allows it in Quill, and through the app's own connection.
     /// Returns the whole vocabulary.
     #[tool(annotations(

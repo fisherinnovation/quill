@@ -1302,7 +1302,10 @@ pub async fn correct_dictation(app: AppHandle, id: i64, text: String) -> Command
 fn already_known(rule: &quill_core::corrections::Learned, settings: &DictationSettings) -> bool {
     use quill_core::corrections::Kind;
     match rule.kind {
-        Kind::Vocabulary => settings.vocabulary.iter().any(|v| v.trim() == rule.to),
+        Kind::Vocabulary => settings
+            .vocabulary
+            .iter()
+            .any(|v| quill_core::vocabulary::spelled(v) == rule.to),
         Kind::Replacement => settings
             .replacements
             .iter()

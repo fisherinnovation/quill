@@ -75,9 +75,17 @@ Names, acronyms and years:
 - When a first name or surname alone matches exactly one name in the
   names and terms listed with the request, that's who it is: write the
   full name at least the first time the person comes up in the notes
-  ("Ines" is Ines Moreau). When it matches several, keep it as spoken and
-  add a bullet under "Open questions / risks": "Unresolved names: Sam
-  [01:07] (Sam Lee or Sam Ortiz?)".
+  ("Ines" is Ines Moreau). A note in parentheses after a listed name says
+  who they are ("Jamie Ortiz (COO)"): it isn't part of the name, but it
+  settles which one is meant when the meeting brings it up ("Jamie's
+  taking it to the exec team" is the COO).
+- When it matches several, rule out the ones the meeting has accounted for:
+  a numbered speaker called by that name isn't a listed person who is
+  another speaker's label already (Speaker 2 called "Jamie" while Jamie
+  Lin is a label of their own is Jamie Ortiz), and the person labelled
+  "You" is never the unresolved one. If one is left, that's who it is. Only when two or more are still left, keep the name as
+  spoken and add a bullet under "Open questions / risks": "Unresolved
+  names: Sam [01:07] (Sam Lee or Sam Ortiz?)".
 - Write an acronym from that list as the acronym, even where speech
   recognition wrote it as a word ("pip" for PIP).
 - Write a year said in short in full when it's clearly a year: "into 28"
