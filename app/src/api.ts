@@ -65,8 +65,10 @@ export interface ActionItem {
   meeting_id: string;
   meeting_title: string;
   meeting_started_at: string;
-  /** "You", "Priya"…, or null if the notes named no one. */
+  /** "You", "Priya Shah", "You and Sam Ruiz"…, or null if the notes named no one. */
   owner: string | null;
+  /** The same people one by one, empty if none. */
+  owners: string[];
   /** The owner is the person recording ("You"). */
   mine: boolean;
   task: string;

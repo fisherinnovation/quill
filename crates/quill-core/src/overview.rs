@@ -107,7 +107,7 @@ pub fn overview(id: &str, turns: &[Turn], summary: Option<&str>) -> Overview {
         my_share: (total > 0).then(|| mine as f64 / total as f64),
         gist: tldr.and_then(first_point),
         // Parsed, so a "None" placeholder isn't counted as an item.
-        action_items: summary.map_or(0, |md| crate::action_items::parse(md, None).len()),
+        action_items: summary.map_or(0, |md| crate::action_items::parse(md, None, &[]).len()),
     }
 }
 

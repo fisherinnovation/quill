@@ -68,7 +68,9 @@ const item = (
   meeting_title: meeting[1],
   meeting_started_at: iso(meeting[2]),
   owner,
-  mine: owner === "You",
+  // As `action_items::owner_names` splits the stored owner.
+  owners: owner ? owner.split(/, | and /) : [],
+  mine: owner === "You" || owner?.startsWith("You ") === true,
   task,
   // Commentary the notes kept beside a task.
   note: id === 9 ? "Northwind didn't confirm on the call" : null,

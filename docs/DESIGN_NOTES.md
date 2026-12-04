@@ -642,6 +642,25 @@ On the Meetings page, a day with two or more meetings that have notes gets
   a full `you_as` is the user's: v8 writes everyone else's full name.
   Owners stay one string ("You and Sam"), which the MCP owner filter
   already matches by part. Migration 21 adds `note` and reads items again.
+- **Owners as the speakers' names (#113).** Of 127 items, 13 in 5
+  meetings had a first name for an owner whose full name was a speaker's
+  label in the same meeting; others had descriptions ("Events lead
+  (speaker unclear)", "Team", "another participant who flagged it"), two
+  1:1s had no owner for the one other person, and two owners were joined
+  with a slash. `action_items::resolve_owners` now reads owners against
+  the meeting's labels (from `segments`): any joining ("/" too) comes
+  apart; a label is written as labelled; a first name or surname alone is
+  the one labelled speaker it fits (left alone when two fit); "another
+  participant" in a 1:1 is the other label, named or not; and anything
+  that doesn't read like a name (lower-case words, or a role or group
+  word) goes to `note`, never `owner`. The user stays as written.
+  Renaming a speaker reads the meeting's items again, so owners follow
+  the label, ticks kept. Owners stay one column, always joined "A, B and
+  C", and `ActionItem::owners` gives them as a list (`owner_names`) for
+  the UI and MCP, whose owner filter now matches per person; no schema
+  change. Migration 23 reads every meeting's items again. v9 asks for
+  owners in full as labelled, "and" between several, and "Unassigned"
+  with a note rather than a role.
 - **Tasks that are only the task (#114).** Of 127 items over MCP, one
   task ran to 384 characters with two `[mm:ss]` in it and "Timing was
   mentioned but is unclear in the transcript…", one ended with a sentence

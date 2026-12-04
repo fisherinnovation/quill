@@ -382,6 +382,11 @@ ALTER TABLE action_items ADD COLUMN note TEXT;
 -- in turn, so a wrong match doesn't spread from meeting to meeting.
 ALTER TABLE suggested_speakers ADD COLUMN by_voice INTEGER NOT NULL DEFAULT 0;
 ",
+    "
+-- No schema change. Action items are read again from each meeting's latest
+-- notes (see `Library::init`): tasks without timestamps, commentary or the
+-- user's name (#114), and owners as the speakers' full names (#113).
+",
 ];
 
 /// The migration that added `meetings.transcribed`; meetings from before it
@@ -392,9 +397,10 @@ const TRANSCRIBED_MIGRATION: i64 = 6;
 /// notes already in the library (see `Library::init`): 8 added them, 15
 /// fixed how due dates and owners are read, 16 added timestamps and
 /// suggested items, 19 read hedged and quoted due dates, 21 split owners,
-/// tasks and notes apart and put the user first among owners. Ticks
-/// survive the re-read.
-const ACTION_ITEMS_MIGRATION: i64 = 21;
+/// tasks and notes apart and put the user first among owners, 23 kept
+/// timestamps, commentary and the user's name out of tasks (#114) and gave
+/// owners the speakers' full names (#113). Ticks survive the re-read.
+const ACTION_ITEMS_MIGRATION: i64 = 23;
 
 /// The migration that added `search_items`; each meeting's latest notes are
 /// read into it once (see `Library::init`).
@@ -525,8 +531,12 @@ pub struct ActionItem {
     pub meeting_id: String,
     pub meeting_title: String,
     pub meeting_started_at: String,
-    /// "You", "Priya"…, or `None` if the notes named no one.
+    /// "You", "Priya Shah", "You and Sam Ruiz"…, or `None` if the notes
+    /// named no one.
     pub owner: Option<String>,
+    /// The same people one by one ("You", "Sam Ruiz"), empty if none
+    /// (#113).
+    pub owners: Vec<String>,
     /// The owner is the person recording ("You").
     pub mine: bool,
     pub task: String,
@@ -563,6 +573,10 @@ fn action_item_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ActionItem> {
         meeting_title: r.get(2)?,
         meeting_started_at: r.get(3)?,
         mine: action_items::is_mine(owner.as_deref(), you_as.as_deref()),
+        owners: owner
+            .as_deref()
+            .map(action_items::owner_names)
+            .unwrap_or_default(),
         owner,
         task: r.get(5)?,
         note: r.get(12)?,
@@ -603,6 +617,14 @@ fn sync_action_items(
         )
         .optional()?
         .flatten();
+    // Who spoke, so owners are written as their labels are (#113).
+    let labels: Vec<String> = {
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT speaker FROM segments WHERE meeting_id = ?1 AND speaker IS NOT NULL",
+        )?;
+        stmt.query_map([meeting_id], |r| r.get(0))?
+            .collect::<Result<_, _>>()?
+    };
     let mut existing: Vec<(i64, Vec<String>, Option<String>)> = {
         let mut stmt =
             conn.prepare("SELECT id, task, done_at FROM action_items WHERE meeting_id = ?1")?;
@@ -615,7 +637,7 @@ fn sync_action_items(
         })?;
         rows.collect::<Result<_, _>>()?
     };
-    for (position, item) in action_items::parse(markdown, you_as.as_deref())
+    for (position, item) in action_items::parse(markdown, you_as.as_deref(), &labels)
         .into_iter()
         .enumerate()
     {
@@ -1157,6 +1179,18 @@ impl Library {
             params![id, from, to],
         )?;
         crate::voices::renamed(&tx, id, from, to, remember_voice)?;
+        // Owners follow the new label ("Sam" becomes Sam Ruiz once someone
+        // is named that).
+        let notes: Option<String> = tx
+            .query_row(
+                "SELECT markdown FROM summaries WHERE meeting_id = ?1 ORDER BY id DESC LIMIT 1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(notes) = notes {
+            sync_action_items(&tx, id, &notes)?;
+        }
         // A name the user gives is theirs; one an assistant gives is a
         // suggestion.
         tx.execute(
@@ -2051,6 +2085,51 @@ mod tests {
         later.you_as = None;
         lib.save_summary(&m.id, &later).unwrap();
         assert_eq!(mine(&lib), [true, false]);
+    }
+
+    #[test]
+    fn action_item_owners_take_the_speakers_full_names() {
+        // #113: "Sam" in the notes is Sam Ruiz, who spoke; and once
+        // Speaker 2 is named, items for them follow.
+        let (lib, _dir) = library();
+        let m = lib.create_meeting().unwrap();
+        lib.save_transcript(
+            &m.id,
+            &[
+                seg(0, "Me", "Sam, can you send the list?"),
+                seg(5, "Sam Ruiz", "Sure."),
+                seg(10, "Speaker 2", "And I'll book the venue."),
+            ],
+        )
+        .unwrap();
+        lib.save_summary(
+            &m.id,
+            &summary(
+                "# Sync\n\n## Action items\n\
+                 - **Sam** / **Dana** — send the list\n\
+                 - **Dana** — book the venue\n",
+            ),
+        )
+        .unwrap();
+        let owners = |lib: &Library| -> Vec<Vec<String>> {
+            lib.meeting_action_items(&m.id)
+                .unwrap()
+                .into_iter()
+                .map(|i| i.owners)
+                .collect()
+        };
+        assert_eq!(owners(&lib), [vec!["Sam Ruiz", "Dana"], vec!["Dana"]]);
+        let ticked = lib.meeting_action_items(&m.id).unwrap()[1].id;
+        lib.set_action_item_done(ticked, true).unwrap();
+        lib.rename_speaker(&m.id, "Speaker 2", "Dana Ortiz", false)
+            .unwrap();
+        assert_eq!(
+            owners(&lib),
+            [vec!["Sam Ruiz", "Dana Ortiz"], vec!["Dana Ortiz"]]
+        );
+        let items = lib.meeting_action_items(&m.id).unwrap();
+        assert_eq!(items[0].owner.as_deref(), Some("Sam Ruiz and Dana Ortiz"));
+        assert!(items[1].done_at.is_some(), "still ticked");
     }
 
     #[test]
