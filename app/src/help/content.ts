@@ -255,12 +255,12 @@ Items are read from the notes when they're written. If you re-summarize, items s
       {
         id: "speakers",
         title: "Naming speakers: the Transcript tab",
-        keywords: "rename speaker merge split people on the call diarization who said interrupt overlap talking over timeline",
+        keywords: "rename speaker merge split people on the call diarization who said interrupt overlap talking over timeline vocabulary add name",
         body: `The **Transcript** tab shows the conversation in the order it was said: **You**, and the people on the call as Speaker 1, Speaker 2 and so on.
 
 Beside it, each person has a lane, solid while they're talking. When someone starts while another person is still talking, their line branches off that person's lane and is marked **over** them, and the line they cut into goes on after them (a hollow dot). Where the cut falls inside a sentence is Quill's estimate. A change of speaker otherwise lands at the end of a sentence or a pause: when the voices disagree for a moment inside a phrase, the whole phrase goes to whoever said most of it.
 
-- **Click a speaker's name** to rename them. The notes use the names once you re-summarize.
+- **Click a speaker's name** to rename them. The notes use the names once you re-summarize. If the name isn't in your vocabulary, Quill offers to add it in one click, so later meetings and dictation spell it right. It doesn't offer a name your vocabulary already has in another case, a letter off, or as the first name or surname of a full name there.
 - **A name with a ✓** was suggested: recognized by voice, worked out by the notes from what was said ("over to you, Dana"), or given by an AI assistant you let suggest names. Click ✓ if it's right, the name to change it, or ✗ on a suggested name to give the speaker their number back (Speaker 2). Quill only learns a voice once you confirm it.
 - **Type an existing name** to merge two speakers who are really the same person.
 - **People on the call**: if Quill found too few or too many people, choose how many there were and it splits the voices again, instantly.

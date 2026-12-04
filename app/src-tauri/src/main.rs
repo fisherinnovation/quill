@@ -227,6 +227,7 @@ fn main() {
             models::delete_all_models,
             models::show_models_dir,
             commands::rename_speaker,
+            commands::add_to_vocabulary,
             commands::openrouter_key_status,
             llm_models::model_choices,
             commands::set_openrouter_key,

@@ -1085,6 +1085,18 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
       .filter((v) => !(merging && v.label === from))
       .map((v) => (v.label === from || v.label === to ? { ...callVoice(String(to)), remembered: true } : v));
     rememberVoice(String(to));
+    // Offered to the vocabulary unless it's there, roughly as `vocabulary::to_offer` decides.
+    const name = String(to).trim();
+    const lower = name.toLowerCase();
+    const listed = settings.dictation.vocabulary.some(
+      (v) => v.toLowerCase() === lower || v.toLowerCase().split(" ").includes(lower),
+    );
+    return listed || /^(Speaker \d+|Me|You|Others)$/i.test(name) ? null : name;
+  },
+  add_to_vocabulary: ({ term }) => {
+    settings.dictation.vocabulary = [...settings.dictation.vocabulary, String(term)];
+    void emit("vocabulary", settings.dictation.vocabulary);
+    return settings.dictation.vocabulary;
   },
   meeting_voices: () => meetingVoices,
   reject_speaker: ({ label }) => {

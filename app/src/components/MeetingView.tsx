@@ -134,6 +134,10 @@ export function MeetingView({
   const [exported, setExported] = useState<{ path: string } | { error: string } | null>(null);
   // When speakers were last renamed or re-split here, to flag older notes.
   const [speakersEditedAt, setSpeakersEditedAt] = useState<number | null>(null);
+  // After naming a speaker: the name, offered to the vocabulary when it isn't in it (#115).
+  const [wordOffer, setWordOffer] = useState<{ name: string; state: "offer" | "added" | { error: string } } | null>(
+    null,
+  );
   const header = useRef<HTMLElement>(null);
   const stuck = useStuck(header, detail !== null);
 
@@ -179,7 +183,8 @@ export function MeetingView({
     summary !== undefined && speakersEditedAt !== null && Date.parse(summary.created_at) < speakersEditedAt;
 
   async function renameSpeaker(from: string, to: string) {
-    await api.renameSpeaker(id, from, to);
+    const offer = await api.renameSpeaker(id, from, to);
+    setWordOffer(offer ? { name: offer, state: "offer" } : null);
     setDetail((d) => d && { ...d, segments: d.segments.map((s) => (s.speaker === from ? { ...s, speaker: to } : s)) });
     setSpeakersEditedAt(Date.now());
     setVoices(await api.meetingVoices(id).catch(() => voices));
@@ -195,6 +200,15 @@ export function MeetingView({
     setDetail((d) => d && { ...d, segments: d.segments.map((s) => (s.speaker === label ? { ...s, speaker: was } : s)) });
     setSpeakersEditedAt(Date.now());
     setVoices(await api.meetingVoices(id).catch(() => voices));
+  }
+
+  async function addWord(name: string) {
+    try {
+      await api.addToVocabulary(name);
+      setWordOffer({ name, state: "added" });
+    } catch (e) {
+      setWordOffer({ name, state: { error: errorText(e) } });
+    }
   }
 
   function splitSpeakers(count: number | null) {
@@ -422,6 +436,14 @@ export function MeetingView({
           />
         ))}
 
+      {tab === "transcript" && wordOffer && (
+        <WordOffer
+          name={wordOffer.name}
+          state={wordOffer.state}
+          onAdd={() => void addWord(wordOffer.name)}
+          onDismiss={() => setWordOffer(null)}
+        />
+      )}
       {tab === "transcript" && segments.length > 0 && !recording && (
         <SpeakerBar
           segments={segments}
@@ -466,6 +488,55 @@ function Placeholder({ icon, title, text }: { icon: "sparkle" | "text"; title: s
         {text}
       </p>
     </div>
+  );
+}
+
+/** After naming a speaker with a name the vocabulary hasn't got: one click adds it (#115). */
+function WordOffer({
+  name,
+  state,
+  onAdd,
+  onDismiss,
+}: {
+  name: string;
+  state: "offer" | "added" | { error: string };
+  onAdd: () => void;
+  onDismiss: () => void;
+}) {
+  const dismiss = (
+    <button className="ghost icon-btn" aria-label="Dismiss" onClick={onDismiss}>
+      <Icon name="x" size={14} />
+    </button>
+  );
+  if (state === "added") {
+    return (
+      <Banner kind="info" icon="check" action={dismiss}>
+        Added <strong>{name}</strong> to your vocabulary.
+      </Banner>
+    );
+  }
+  if (state !== "offer") {
+    return (
+      <Banner kind="error" icon="alert" action={dismiss}>
+        Couldn't add {name} to your vocabulary: {state.error}
+      </Banner>
+    );
+  }
+  return (
+    <Banner
+      kind="info"
+      icon="text"
+      action={
+        <>
+          <button onClick={onAdd}>Add to vocabulary</button>
+          <button className="ghost" onClick={onDismiss}>
+            Not now
+          </button>
+        </>
+      }
+    >
+      <strong>{name}</strong> isn't in your vocabulary. Add it so later meetings and dictation spell it right?
+    </Banner>
   );
 }
 

@@ -1424,6 +1424,18 @@ On the Meetings page, a day with two or more meetings that have notes gets
   (`names_for_notes`) has that first name or surname
   (`vocabulary::full_name`), the suggestion and a title that leads with
   it use the full name.
+- **Adding a named speaker to the vocabulary (#115).** A guest the user
+  named still wasn't in the vocabulary, so their name could be misheard
+  later. Renaming a speaker now returns the name when it's worth adding
+  (`vocabulary::to_offer`), and the Transcript tab offers it in one click
+  (`add_to_vocabulary`, which saves under the settings lock and sends the
+  `vocabulary` event, as an assistant's edit does). It isn't offered for
+  labels, names the vocabulary has in another case or a letter off, or a
+  first name or surname of a full name listed (adding "Dana" beside Dana
+  Ruiz would only make "Dana" ambiguous for the notes). Confirming a
+  suggested name doesn't offer: the offer follows the user's own typing,
+  and a declined name isn't remembered, so it may be offered again the
+  next time that person is renamed.
 - **Two people with one first name (#104).** "Unresolved names: Jamie
   (Jamie Ortiz or Jamie Lin?)" came up when the meeting had settled it:
   Jamie Lin was recognized by voice, so the other speaker called Jamie was
