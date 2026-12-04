@@ -1472,6 +1472,37 @@ On the Meetings page, a day with two or more meetings that have notes gets
   suggested name doesn't offer: the offer follows the user's own typing,
   and a declined name isn't remembered, so it may be offered again the
   next time that person is renamed.
+- **Misheard surnames (#109).** Listed surnames came out misheard the
+  same way in several meetings ("Kessler" as "Kestrel", "Holt" as
+  "Halt"), in notes and action items, even when that person was a label
+  in the meeting. Before the notes are written, the transcript they're
+  written from has such words spelled as listed
+  (`vocabulary::spell_names`, on surnames of four letters or more of
+  people listed in full; the saved transcript is left as heard). A
+  phonetic key alone wouldn't do: Double Metaphone gives KSLR for Kessler
+  and KSTRL for Kestrel. Instead a word must start with the same letter
+  and be a vowel off (same length, same consonants: Halt, Holt) or close
+  by Jaro–Winkler, and how close depends on what else says it's that
+  person:
+  - right after their first name ("Dana Kestrel"): 0.80, or a vowel off;
+  - possessive ("Halt's"): 0.88, or a vowel off;
+  - them on the call, mid-sentence: 0.88 or a vowel off, at most a
+    letter longer or shorter;
+  - otherwise, capitalized mid-sentence: 0.92, at most a letter longer or
+    shorter.
+
+  Never when one word starts the other ("Turn", "Turner"), when two
+  listed surnames fit, or for a word that's listed or a label. Checked
+  for false hits on the repository's docs and eval transcripts (3,595
+  lines, 42,813 words) with 70 common surnames listed: first with the
+  call-only rules at 0.86 and no length limit, 27 changes, 25 wrong
+  ("While" → White, "Turn" → Turner); as above, none, and 10 with all 70
+  people on the call (product names in lists, "Word" → Ward, "Warp" →
+  Ward, and "While" → White). So "Kestrel" alone, with Dana Kessler
+  neither on the call nor named, stays. After the notes come back, the
+  first surname given alone is written in full when one listed person has
+  it and the notes never name them in full (`summary::full_surnames`):
+  the prompt asks for it, but models don't always.
 - **Two people with one first name (#104).** "Unresolved names: Jamie
   (Jamie Ortiz or Jamie Lin?)" came up when the meeting had settled it:
   Jamie Lin was recognized by voice, so the other speaker called Jamie was

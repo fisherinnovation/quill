@@ -432,6 +432,192 @@ fn edits(a: &[char], b: &[char]) -> usize {
     row[b.len()]
 }
 
+/// `text` with surnames speech recognition misheard written as the
+/// vocabulary spells them (#109): "Dana Kestrel" for Dana Kessler, "Halt's"
+/// for Ravi Holt's. Only people listed in full count (two words or more
+/// that look like a name), and only their surnames. A word of four letters
+/// or more, capitalized, is taken for one when it starts with the same
+/// letter and is a vowel off (same length and consonants: "Halt", "Holt")
+/// or close in spelling (Jaro–Winkler), the more so the less else says
+/// it's that person: right after their first name, 0.80; possessive, 0.88;
+/// with them on the call (`labels`) and mid-sentence, 0.88 and at most a
+/// letter longer or shorter; otherwise, mid-sentence only, [`CLOSE_ALONE`]
+/// and no vowel rule. Never when one word starts the other ("Turn",
+/// "Turner"), when two listed surnames fit, or for a word that's listed or
+/// a label. See docs/DESIGN_NOTES.md for the false hits this was tuned on.
+pub fn spell_names(text: &str, vocabulary: &[String], labels: &[&str]) -> String {
+    let people: Vec<Vec<String>> = names(vocabulary)
+        .into_iter()
+        .filter(|n| crate::speakers::speaker_name(n).is_some())
+        .map(|n| n.split_whitespace().map(str::to_string).collect::<Vec<_>>())
+        .filter(|words| words.len() >= 2)
+        .collect();
+    if people.is_empty() {
+        return text.to_string();
+    }
+    // Words that are names already: never changed.
+    let known: Vec<String> = names(vocabulary)
+        .iter()
+        .map(String::as_str)
+        .chain(labels.iter().copied())
+        .flat_map(str::split_whitespace)
+        .map(str::to_lowercase)
+        .collect();
+    let on_call = |person: &[String]| {
+        let full = person.join(" ");
+        labels.iter().any(|l| l.eq_ignore_ascii_case(&full))
+    };
+
+    let spans = word_spans(text);
+    let word = |k: usize| &text[spans[k].0..spans[k].1];
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    for (k, &(start, _)) in spans.iter().enumerate() {
+        let (_, core, _) = parts(word(k));
+        let (stem, possessive) = ["'s", "\u{2019}s"]
+            .iter()
+            .find_map(|p| core.strip_suffix(p).map(|s| (s, true)))
+            .unwrap_or((core, false));
+        if stem.chars().count() < 4
+            || !stem.starts_with(char::is_uppercase)
+            || !stem.chars().all(char::is_alphabetic)
+            || known.contains(&stem.to_lowercase())
+        {
+            continue;
+        }
+        let before = k.checked_sub(1).map(word);
+        // A sentence or a list item starts here, or something set off
+        // ("**Hold", "(Turn"): capitals there say nothing.
+        let sentence_start = !parts(word(k)).0.is_empty()
+            || before.is_none_or(|w| {
+                w.ends_with(['.', '!', '?', ':']) || !w.chars().any(char::is_alphanumeric)
+            });
+        let first_before = |person: &[String]| {
+            before.is_some_and(|w| {
+                let (_, core, trail) = parts(w);
+                trail.is_empty() && core.eq_ignore_ascii_case(&person[0])
+            })
+        };
+        // The more it reads like this person, the less alike it must be.
+        let mut fits = people.iter().filter(|person| {
+            let surname = &person[person.len() - 1];
+            if first_before(person) {
+                sounds_like(stem, surname, Some(0.80))
+            } else if possessive {
+                !prefix(stem, surname) && sounds_like(stem, surname, Some(0.88))
+            } else if on_call(person) && !sentence_start {
+                !prefix(stem, surname)
+                    && stem.chars().count().abs_diff(surname.chars().count()) <= 1
+                    && sounds_like(stem, surname, Some(0.88))
+            } else {
+                !sentence_start
+                    && !prefix(stem, surname)
+                    && stem.chars().count().abs_diff(surname.chars().count()) <= 1
+                    && sounds_like(stem, surname, None)
+            }
+        });
+        let (Some(person), None) = (fits.next(), fits.next()) else {
+            continue;
+        };
+        let at = start + word(k).find(stem).unwrap_or(0);
+        out.push_str(&text[copied..at]);
+        out.push_str(&person[person.len() - 1]);
+        copied = at + stem.len();
+    }
+    out.push_str(&text[copied..]);
+    out
+}
+
+/// [`spell_names`] over a transcript's segments, with its speakers as the
+/// labels. Returns how many segments changed.
+pub fn spell_names_in(segments: &mut [quill_stt::Segment], vocabulary: &[String]) -> usize {
+    let mut labels: Vec<String> = Vec::new();
+    for s in segments.iter().filter_map(|s| s.speaker.clone()) {
+        if !labels.contains(&s) {
+            labels.push(s);
+        }
+    }
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let mut changed = 0;
+    for s in segments {
+        let spelled = spell_names(&s.text, vocabulary, &labels);
+        if spelled != s.text {
+            s.text = spelled;
+            changed += 1;
+        }
+    }
+    changed
+}
+
+/// Whether `heard` could be `name` misheard (see [`spell_names`]): the same
+/// first letter, and with `vowels` a vowel off ("Halt", "Holt") or at least
+/// that close in spelling; without, very close ([`CLOSE_ALONE`]) only.
+fn sounds_like(heard: &str, name: &str, vowels: Option<f64>) -> bool {
+    let (a, b) = (heard.to_lowercase(), name.to_lowercase());
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    if a == b || a.first() != b.first() || a.len().abs_diff(b.len()) > 2 {
+        return false;
+    }
+    let vowel = |c: &char| "aeiouy".contains(*c);
+    // The same length and the same consonants in the same places.
+    let vowel_off = a.len() == b.len()
+        && a.iter()
+            .zip(&b)
+            .all(|(x, y)| x == y || (vowel(x) && vowel(y)));
+    match vowels {
+        Some(threshold) => vowel_off || jaro_winkler(&a, &b) >= threshold,
+        None => jaro_winkler(&a, &b) >= CLOSE_ALONE,
+    }
+}
+
+/// How alike a capitalized word with nothing else saying it's this person
+/// must be to a surname: on the docs, "While" (0.91 to White) is a word.
+const CLOSE_ALONE: f64 = 0.92;
+
+/// One starts the other ("Turn", "Turner"): a word, not a mishearing.
+fn prefix(a: &str, b: &str) -> bool {
+    let (a, b) = (a.to_lowercase(), b.to_lowercase());
+    a.starts_with(&b) || b.starts_with(&a)
+}
+
+/// Jaro–Winkler similarity of two words, 0 to 1.
+fn jaro_winkler(a: &[char], b: &[char]) -> f64 {
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    let window = (a.len().max(b.len()) / 2).saturating_sub(1);
+    let mut taken = vec![false; b.len()];
+    let mut matched_a = Vec::new();
+    for (i, ca) in a.iter().enumerate() {
+        let lo = i.saturating_sub(window);
+        let hi = (i + window + 1).min(b.len());
+        if let Some(j) = (lo..hi).find(|&j| !taken[j] && b[j] == *ca) {
+            taken[j] = true;
+            matched_a.push(*ca);
+        }
+    }
+    let m = matched_a.len();
+    if m == 0 {
+        return 0.0;
+    }
+    let matched_b: Vec<char> = b
+        .iter()
+        .zip(&taken)
+        .filter(|(_, t)| **t)
+        .map(|(c, _)| *c)
+        .collect();
+    let transpositions = matched_a
+        .iter()
+        .zip(&matched_b)
+        .filter(|(x, y)| x != y)
+        .count()
+        / 2;
+    let m = m as f64;
+    let jaro = (m / a.len() as f64 + m / b.len() as f64 + (m - transpositions as f64) / m) / 3.0;
+    let prefix = a.iter().zip(b).take(4).take_while(|(x, y)| x == y).count();
+    jaro + prefix as f64 * 0.1 * (1.0 - jaro)
+}
+
 /// Whether `terms` has `term`'s name (ignoring case and notes).
 fn contains(terms: &[String], term: &str) -> bool {
     let name = spelled(term).to_lowercase();
@@ -638,6 +824,46 @@ mod tests {
             added(&list(&["Jamie Lin - design"]), &list(&["Jamie Lin"])).unwrap(),
             list(&["Jamie Lin - design"])
         );
+    }
+
+    #[test]
+    fn misheard_surnames_take_the_vocabulary_spelling() {
+        // #109's reproduce: two listed people named only by a misheard
+        // surname, one of them on the call.
+        let words = list(&["Dana Kessler", "Ravi Holt", "Quill", "Mark Marek"]);
+        let on_call = ["Me", "Ravi Holt", "Speaker 2"];
+        let spelled = |text: &str| spell_names(text, &words, &on_call);
+        assert_eq!(
+            spelled("I'll talk to Dana Kestrel about it."),
+            "I'll talk to Dana Kessler about it."
+        );
+        assert_eq!(
+            spelled("Halt's been working on billing, and Halt said so."),
+            "Holt's been working on billing, and Holt said so."
+        );
+        // A surname alone needs more to go on: the person on the call, or
+        // it being possessive.
+        let kestrel = "We asked Kestrel, then Kestrel's team.";
+        assert_eq!(spelled(kestrel), "We asked Kestrel, then Kessler's team.");
+        assert_eq!(
+            spell_names(kestrel, &words, &["Me", "Dana Kessler"]),
+            "We asked Kessler, then Kessler's team."
+        );
+        // Words, not names: lower case, or starting a sentence.
+        for same in [
+            "We had to halt the rollout.",
+            "Halt the rollout. Hold on.",
+            "Hold the line, Ravi.",
+            // Another name with the same consonants but another length,
+            // and names listed or on the call.
+            "Ask Mark about it, and Ravi Holt too.",
+            "Kestrels are birds.",
+        ] {
+            assert_eq!(spelled(same), same);
+        }
+        // A looser match only for someone on the call: "Holly" isn't Holt.
+        assert_eq!(spelled("Thanks, Holly."), "Thanks, Holly.");
+        assert_eq!(spell_names("Ask Halt.", &[], &[]), "Ask Halt.");
     }
 
     #[test]
