@@ -202,21 +202,52 @@ pub fn split_speakers(app: AppHandle, id: String, speakers: Option<usize>) {
 
 /// Renames a speaker in a meeting's transcript; a name another speaker
 /// already has merges them. If recognising voices is on, Quill remembers
-/// the voice under the new name (`quill_core::voices`).
+/// the voice under the new name (`quill_core::voices`). Returns the name
+/// when the vocabulary hasn't got it, for the meeting to offer adding it
+/// ([`quill_core::vocabulary::to_offer`], #115).
 #[tauri::command]
 pub fn rename_speaker(
     state: State<'_, AppState>,
     id: String,
     from: String,
     to: String,
-) -> CommandResult<()> {
+) -> CommandResult<Option<String>> {
     let to = to.trim();
     if to.is_empty() {
         return Err(CommandError::Other("a speaker needs a name".into()));
     }
     let remember = lock(&state.settings).recognize_voices;
     state.library.rename_speaker(&id, &from, to, remember)?;
-    Ok(())
+    let vocabulary = lock(&state.settings).dictation.vocabulary.clone();
+    Ok(quill_core::vocabulary::to_offer(to, &vocabulary))
+}
+
+/// Adds a name to the vocabulary when the user takes up the offer after
+/// naming a speaker, and returns the whole list. An open Settings page is
+/// sent it too ([`crate::assistants::VOCABULARY_EVENT`]), so it doesn't
+/// save its own copy over it.
+#[tauri::command]
+pub fn add_to_vocabulary(app: AppHandle, term: String) -> CommandResult<Vec<String>> {
+    let state = app.state::<AppState>();
+    let vocabulary = {
+        let mut settings = lock(&state.settings);
+        let mut changed = settings.clone();
+        changed.dictation.vocabulary =
+            quill_core::vocabulary::added(&settings.dictation.vocabulary, &[term])
+                .map_err(CommandError::Other)?;
+        changed.save(&state.data_dir)?;
+        *settings = changed;
+        settings.dictation.vocabulary.clone()
+    };
+    // A count only: names stay out of the logs.
+    tracing::info!(
+        terms = vocabulary.len(),
+        "added a speaker's name to the vocabulary"
+    );
+    if let Err(e) = app.emit(crate::assistants::VOCABULARY_EVENT, &vocabulary) {
+        tracing::warn!("could not emit the vocabulary: {e}");
+    }
+    Ok(vocabulary)
 }
 
 /// Where the OpenRouter key is: "environment" (QUILL_OPENROUTER_API_KEY),

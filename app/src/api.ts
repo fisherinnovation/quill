@@ -780,8 +780,10 @@ export const api = {
   processMeeting: (id: string, transcribe: boolean) => invoke<void>("process_meeting", { id, transcribe }),
   /** Re-split the people on the call, into `speakers` if given. Replaces names; progress arrives as events. */
   splitSpeakers: (id: string, speakers: number | null) => invoke<void>("split_speakers", { id, speakers }),
-  /** Renaming to a name another speaker has merges them. */
-  renameSpeaker: (id: string, from: string, to: string) => invoke<void>("rename_speaker", { id, from, to }),
+  /** Renaming to a name another speaker has merges them. The name back if it isn't in the vocabulary, to offer adding it. */
+  renameSpeaker: (id: string, from: string, to: string) => invoke<string | null>("rename_speaker", { id, from, to }),
+  /** Adds a name to the vocabulary (after naming a speaker); the whole new list. */
+  addToVocabulary: (term: string) => invoke<string[]>("add_to_vocabulary", { term }),
   /** "keychain" | "environment", or null if no key is configured. Never reads the key. */
   /** Never touches the keychain (which can prompt for the password on macOS). */
   /** "unknown" only on macOS, before the key has been read this session. */
@@ -920,7 +922,7 @@ export const events = {
   /** An AI assistant named someone in a meeting; the meeting's id. */
   onSpeakersChanged: (cb: (id: string) => void): Promise<UnlistenFn> =>
     listen<string>("speakers-changed", (e) => cb(e.payload)),
-  /** An AI assistant changed the vocabulary; the whole new list. */
+  /** An AI assistant changed the vocabulary, or a speaker's name was added from a meeting; the whole new list. */
   onVocabulary: (cb: (vocabulary: string[]) => void): Promise<UnlistenFn> =>
     listen<string[]>("vocabulary", (e) => cb(e.payload)),
   /** A dictation sample was saved. */

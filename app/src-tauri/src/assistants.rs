@@ -21,8 +21,9 @@ use crate::commands::{CommandError, CommandResult, lock};
 
 /// Sent whenever [`AssistantServer`] changes.
 pub const ASSISTANT_EVENT: &str = "assistant-server";
-/// The vocabulary after an assistant changed it, so an open Settings page
-/// shows it rather than saving its own copy over it.
+/// The vocabulary after an assistant changed it, or the user added a
+/// speaker's name from a meeting, so an open Settings page shows it rather
+/// than saving its own copy over it.
 pub const VOCABULARY_EVENT: &str = "vocabulary";
 /// An assistant ticked an action item off or back on: lists reload.
 pub const ACTION_ITEMS_EVENT: &str = "action-items-changed";

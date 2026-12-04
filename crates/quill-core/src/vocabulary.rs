@@ -203,6 +203,26 @@ pub fn full_name(name: &str, vocabulary: &[String], ruled_out: &[&str]) -> Optio
     }
 }
 
+/// `name`, as the user just named a speaker, when it's worth offering to
+/// add to the vocabulary (#115), so later meetings and dictation spell it
+/// right: a person's name (`crate::speakers::speaker_name`, not "Speaker
+/// 2", "Me", "Others" or "You") the vocabulary doesn't have, by name and
+/// ignoring case, or as a spelling a letter off one it has
+/// ([`spelling`]), or as the first name or surname of one it has
+/// ([`full_names`]). `None` too when the vocabulary is full.
+pub fn to_offer(name: &str, vocabulary: &[String]) -> Option<String> {
+    let name = crate::speakers::speaker_name(name)?;
+    let label = name.starts_with("Speaker ")
+        || [crate::meeting::ME, crate::meeting::OTHERS, "You"]
+            .iter()
+            .any(|l| l.eq_ignore_ascii_case(&name));
+    let terms = terms(vocabulary);
+    let known = contains(&terms, &name)
+        || spelling(&name, vocabulary).is_some()
+        || !full_names(&name, vocabulary).is_empty();
+    (!label && !known && terms.len() < MAX_TERMS).then_some(name)
+}
+
 /// The same word misspelled: starting with the same letter, and at most one
 /// letter off (two for words of seven letters or more). Words under four
 /// letters never are.
@@ -527,6 +547,28 @@ mod tests {
             "Jordan Ellis",
             "Q4 Plan",
         ]);
+        // #115: offered to the vocabulary after naming a speaker.
+        let offer = |name: &str| to_offer(name, &words);
+        assert_eq!(offer(" Ines  Moreau "), Some("Ines Moreau".into()));
+        assert_eq!(offer("Mike"), Some("Mike".into()));
+        for known in [
+            "dana ruiz",      // listed, in another case
+            "Priya Ramaswam", // a letter off one listed
+            "Dana",           // short for one listed
+            "Ruiz",
+            "Jordan", // listed alone
+            "Speaker 2",
+            "Me",
+            "others",
+            "You",
+            "Team: Sales", // not a name
+            "",
+        ] {
+            assert_eq!(offer(known), None, "{known}");
+        }
+        let full: Vec<String> = (0..MAX_TERMS).map(|i| format!("Term{i}")).collect();
+        assert_eq!(to_offer("Ines Moreau", &full), None);
+
         let full = |name: &str| full_name(name, &words, &[]);
         assert_eq!(full("Dana"), Some("Dana Ruiz".into()));
         assert_eq!(full("dana"), Some("Dana Ruiz".into()));
