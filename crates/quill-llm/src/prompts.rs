@@ -200,14 +200,38 @@ pub const SUMMARY_V9: SummaryPrompts = SummaryPrompts {
     dated_parts: true,
 };
 
+/// v10: a presenter a host hands the floor to by name is linked to their
+/// label even after a brief aside from someone else, and a linked name is
+/// used everywhere, owners included, never a description (#107).
+pub const SUMMARY_V10: SummaryPrompts = SummaryPrompts {
+    version: "summary-v10",
+    system: prompt!("summary-v10/system.md"),
+    single: prompt!("summary-v10/single.md"),
+    chunk: prompt!("summary-v10/chunk.md"),
+    reduce: prompt!("summary-v10/reduce.md"),
+    vocabulary: true,
+    speaker_names: true,
+    you: true,
+    unconfirmed: true,
+    dated_parts: true,
+};
+
 /// The version used by default.
-pub const SUMMARY: SummaryPrompts = SUMMARY_V9;
+pub const SUMMARY: SummaryPrompts = SUMMARY_V10;
 
 /// Every summary prompt version this build knows, oldest first. Add new
 /// versions here (keep old ones so evals can compare against them).
 pub const SUMMARY_VERSIONS: &[SummaryPrompts] = &[
-    SUMMARY_V1, SUMMARY_V2, SUMMARY_V3, SUMMARY_V4, SUMMARY_V5, SUMMARY_V6, SUMMARY_V7, SUMMARY_V8,
+    SUMMARY_V1,
+    SUMMARY_V2,
+    SUMMARY_V3,
+    SUMMARY_V4,
+    SUMMARY_V5,
+    SUMMARY_V6,
+    SUMMARY_V7,
+    SUMMARY_V8,
     SUMMARY_V9,
+    SUMMARY_V10,
 ];
 
 /// The `you` value for summary prompts that take one: how the notes refer

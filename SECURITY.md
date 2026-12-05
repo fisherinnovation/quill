@@ -169,7 +169,8 @@ learned from it, and a name suggested this way is never matched against
 in turn.
 When the notes are written, the summary model may also name people on the
 call who were handed the floor by name or said who they are; Quill checks
-the name was said by or just before that person and that every word of it
+the name was said by that person or within a few seconds before they spoke
+(with at most two brief asides from others between) and that every word of it
 was said in the meeting or is in your vocabulary (or the names sent with
 it), holds it to letters,
 spaces, hyphens, apostrophes and periods, and shows it in the transcript

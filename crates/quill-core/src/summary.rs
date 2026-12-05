@@ -29,6 +29,10 @@ const MAX_PART_TOKENS: usize = 15_000;
 /// How soon after someone says a name its owner must start talking for the
 /// notes' link between them to stand (see [`checked_names`]).
 const HANDOFF_MS: u64 = 15_000;
+/// How many turns by others may come between a name and its owner's first
+/// words: the turn saying it, and asides after it ("can you see my
+/// screen?", "you're on mute") (#107).
+const HANDOFF_TURNS: usize = 3;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SummaryError {
@@ -602,9 +606,10 @@ fn without_speakers(notes: &str) -> (String, Vec<(String, String)>) {
 /// the transcript or it's one of the names and terms in `vocabulary` (so a
 /// name adds no words to later prompts that weren't in them already: "Jordan
 /// Ellis" when only "Jordan" was said), and part of it is said in that
-/// speaker's own turn (introducing themselves) or in the turn just before
-/// one of theirs, which they start within [`HANDOFF_MS`] (being handed the
-/// floor).
+/// speaker's own turn (introducing themselves) or by someone else just
+/// before one of theirs (being handed the floor): in one of the
+/// [`HANDOFF_TURNS`] turns before it, all by others, ending at most
+/// [`HANDOFF_MS`] before they start.
 /// The model judges what was meant ("over to you, Dana" against "thanks,
 /// Dana"); this only drops names nobody said near that speaker. A label the
 /// model named twice differently, or a name it gave two labels, is dropped,
@@ -667,14 +672,19 @@ fn checked_names(
             continue;
         }
         let said = |t: &Segment| words_of(t).iter().any(|w| parts.contains(w));
+        // A presenter may start after an aside or two from others (#107).
+        let handed_over = |i: usize, t: &Segment| {
+            turns[..i]
+                .iter()
+                .rev()
+                .take(HANDOFF_TURNS)
+                .take_while(|before| {
+                    before.speaker != t.speaker && t.start_ms <= before.end_ms + HANDOFF_MS
+                })
+                .any(said)
+        };
         let shown = turns.iter().enumerate().any(|(i, t)| {
-            t.speaker.as_deref() == Some(label.as_str())
-                && (said(t)
-                    || i.checked_sub(1).map(|p| &turns[p]).is_some_and(|before| {
-                        before.speaker != t.speaker
-                            && t.start_ms <= before.end_ms + HANDOFF_MS
-                            && said(before)
-                    }))
+            t.speaker.as_deref() == Some(label.as_str()) && (said(t) || handed_over(i, t))
         });
         if !shown || named.iter().any(|n| n.label == label) {
             continue;
@@ -1693,6 +1703,91 @@ mod tests {
             named(vec![pair("Speaker 1", "Dana"), pair("Speaker 1", "Dana")]),
             [pair("Speaker 1", "Dana Ortiz")]
         );
+    }
+
+    #[test]
+    fn presenters_handed_the_floor_are_named_after_an_aside() {
+        let turn = |start_s: u64, speaker: &str, text: &str| Segment {
+            start_ms: start_s * 1000,
+            end_ms: start_s * 1000 + 4000,
+            text: text.into(),
+            speaker: Some(speaker.into()),
+            words: Vec::new(),
+        };
+        // A review: the host introduces each presenter, who starts right
+        // away, after someone else's aside, or after their own question.
+        let turns = [
+            turn(0, "You", "Welcome. First up, Dana with the roadmap."),
+            turn(5, "Speaker 1", "Thanks. Three things this quarter."),
+            turn(60, "You", "Great, thanks Dana. Next, Lee on hiring."),
+            turn(65, "Speaker 4", "You're on mute."),
+            turn(69, "Speaker 2", "Sorry about that. Hiring is on track."),
+            turn(120, "You", "And finally Sam, over to you."),
+            turn(125, "Speaker 4", "Can everyone see the screen?"),
+            turn(129, "Speaker 5", "Yes."),
+            turn(132, "Speaker 3", "Great. Budget first."),
+            turn(200, "You", "Thanks, Priya, for setting this up."),
+            turn(230, "Speaker 6", "Happy to."),
+        ];
+        let pair = |l: &str, n: &str| (l.to_string(), n.to_string());
+        let named: Vec<(String, String)> = checked_names(
+            vec![
+                pair("Speaker 1", "Dana"),
+                pair("Speaker 2", "Lee"),
+                pair("Speaker 3", "Sam"),
+            ],
+            &turns,
+            &[],
+            None,
+        )
+        .into_iter()
+        .map(|n| (n.label, n.name))
+        .collect();
+        assert_eq!(
+            named,
+            [
+                pair("Speaker 1", "Dana"),
+                pair("Speaker 2", "Lee"),
+                pair("Speaker 3", "Sam"),
+            ]
+        );
+        // Thanked, with someone answering 26 s later: still not named.
+        assert!(checked_names(vec![pair("Speaker 6", "Priya")], &turns, &[], None).is_empty());
+        // Named three asides back is too far.
+        let mut far = turns.to_vec();
+        far.insert(8, turn(130, "Speaker 4", "Not yet."));
+        for t in &mut far[9..] {
+            t.start_ms += 1000;
+            t.end_ms += 1000;
+        }
+        assert!(checked_names(vec![pair("Speaker 3", "Sam")], &far, &[], None).is_empty());
+    }
+
+    /// The eval's review, as the notes would get it: each presenter's name
+    /// stands, Dana's and Lee's after an aside (#107).
+    #[test]
+    fn the_review_eval_names_its_three_presenters() {
+        let segments: Vec<Segment> = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../eval/transcripts/review-presenters.json"
+        )))
+        .unwrap();
+        let turns = crate::meeting::turns(&segments);
+        let pair = |l: &str, n: &str| (l.to_string(), n.to_string());
+        let named: Vec<(String, String)> = checked_names(
+            vec![
+                pair("Speaker 2", "Dana"),
+                pair("Speaker 3", "Lee"),
+                pair("Speaker 7", "Sam"),
+            ],
+            &turns,
+            &[],
+            None,
+        )
+        .into_iter()
+        .map(|n| (n.label, n.name))
+        .collect();
+        assert_eq!(named.len(), 3, "{named:?}");
     }
 
     #[tokio::test]

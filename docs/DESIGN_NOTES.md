@@ -549,6 +549,24 @@ decision someone might otherwise undo.
   isn't known. "In Q1" said in November without a tense ("Q1 is the
   launch") isn't moved: the prompt has to get that one.
 
+- **summary-v10: presenters a host introduces (#107).** In a 15-person
+  review, the notes named each section's presenter from the host's
+  introductions, but listed none of them for Quill, so 13 labels stayed
+  "Speaker N", and two action items had descriptions for owners ("the
+  roadmap presenter"). v9's rule linked a name to a label only when "that
+  label speaks next, answering", and a presenter often starts after
+  someone's "you're on mute" or "can you see my screen?". v10 (v9 had
+  shipped in 0.13.0) links the label that takes the floor, answering or
+  presenting, even after a brief aside, and says a linked name is used
+  everywhere, owners included, and listed after the notes. Quill's own
+  check (`checked_names`) matched: the name had to be in the turn just
+  before the speaker's. It now may be in any of the three turns before,
+  all by others, with the speaker starting within 15 s of it
+  (`HANDOFF_TURNS`); the 15 s stays, so a name said 25 s before still
+  doesn't stand. Once a suggestion renames the label, owners written as
+  the name follow it (#113). Fixture: `review-presenters.json`. Not yet
+  run against a model.
+
 ## Daily summaries
 
 On the Meetings page, a day with two or more meetings that have notes gets

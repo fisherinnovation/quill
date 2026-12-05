@@ -1,0 +1,22 @@
+[
+  {"start_ms": 0, "end_ms": 6000, "text": "Morning everyone, thanks for joining the quarterly review. We've got three sections today.", "speaker": "Speaker 1"},
+  {"start_ms": 6500, "end_ms": 11000, "text": "First up is Dana with the roadmap. Dana, whenever you're ready.", "speaker": "Speaker 1"},
+  {"start_ms": 13000, "end_ms": 15500, "text": "I think you're still on mute.", "speaker": "Speaker 4"},
+  {"start_ms": 16500, "end_ms": 21000, "text": "Sorry, got it now. Can everyone see my slides?", "speaker": "Speaker 2"},
+  {"start_ms": 21500, "end_ms": 23000, "text": "Yep, looks good.", "speaker": "Speaker 1"},
+  {"start_ms": 23500, "end_ms": 33000, "text": "Great. So three things on the roadmap this quarter: the new importer, offline mode and the billing rewrite.", "speaker": "Speaker 2"},
+  {"start_ms": 33500, "end_ms": 41000, "text": "The importer is done. Offline mode slipped two weeks because of the sync bugs.", "speaker": "Speaker 2"},
+  {"start_ms": 41500, "end_ms": 47000, "text": "I'll send everyone the revised offline mode timeline by Friday.", "speaker": "Speaker 2"},
+  {"start_ms": 48000, "end_ms": 55000, "text": "Thanks, Dana. Any questions? No? Okay. Next we've got Lee on hiring.", "speaker": "Speaker 1"},
+  {"start_ms": 56000, "end_ms": 59000, "text": "Quick note before we go on, the recording is on.", "speaker": "Speaker 5"},
+  {"start_ms": 60000, "end_ms": 68000, "text": "Thanks. Hiring is mostly on track. We've filled four of the six engineering roles.", "speaker": "Speaker 3"},
+  {"start_ms": 68500, "end_ms": 76000, "text": "The two senior roles are taking longer, so I'll set up a call with the recruiting agency next week.", "speaker": "Speaker 3"},
+  {"start_ms": 77000, "end_ms": 81000, "text": "Good. And last, Sam, the budget. Over to you.", "speaker": "Speaker 1"},
+  {"start_ms": 90000, "end_ms": 93000, "text": "Can you all see the spreadsheet?", "speaker": "Speaker 7"},
+  {"start_ms": 93500, "end_ms": 95000, "text": "Yes, we can.", "speaker": "Speaker 5"},
+  {"start_ms": 95500, "end_ms": 104000, "text": "Okay. We're about five percent under budget for the quarter, mostly on travel.", "speaker": "Speaker 7"},
+  {"start_ms": 104500, "end_ms": 112000, "text": "I'll put together a proposal to move the travel savings into tooling, for the next review.", "speaker": "Speaker 7"},
+  {"start_ms": 113000, "end_ms": 118000, "text": "Thanks, Sam. And thanks to Priya for organizing all of this.", "speaker": "Speaker 1"},
+  {"start_ms": 118500, "end_ms": 120000, "text": "No problem.", "speaker": "Speaker 6"},
+  {"start_ms": 121000, "end_ms": 125000, "text": "Okay, that's everything. See you all next month.", "speaker": "Speaker 1"}
+]

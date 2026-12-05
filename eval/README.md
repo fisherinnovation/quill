@@ -41,6 +41,13 @@
     out until the fifteenth and the review moves, and that the dashboard
     moves to Thursday, with no surgery, recovery or illness anywhere, and
     quote Marcus's confidence in the migration.
+  - `review-presenters.json`: a written review where a host introduces
+    three presenters by name (#107): Dana after someone says they're on
+    mute, Lee after an aside, Sam after a pause. The notes should list
+    Speakers 2, 3 and 7 as Dana, Lee and Sam, give them their action items
+    (the offline mode timeline, the agency call, the tooling proposal) by
+    name, never describe them as presenters, and not name Speaker 6, who
+    only answers the host thanking Priya.
   - A case's vocabulary, as **Settings → Dictation → Words** would give it,
     goes in `<case>.vocabulary.txt` next to it, one term per line. Names
     Quill suggested and the user hasn't confirmed go in
