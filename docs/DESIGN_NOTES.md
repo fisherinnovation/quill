@@ -549,6 +549,39 @@ decision someone might otherwise undo.
   isn't known. "In Q1" said in November without a tense ("Q1 is the
   launch") isn't moved: the prompt has to get that one.
 
+- **summary-v10: presenters a host introduces (#107).** In a 15-person
+  review, the notes named each section's presenter from the host's
+  introductions, but listed none of them for Quill, so 13 labels stayed
+  "Speaker N", and two action items had descriptions for owners ("the
+  roadmap presenter"). v9's rule linked a name to a label only when "that
+  label speaks next, answering", and a presenter often starts after
+  someone's "you're on mute" or "can you see my screen?". v10 (v9 had
+  shipped in 0.13.0) links the label that takes the floor, answering or
+  presenting, even after a brief aside, and says a linked name is used
+  everywhere, owners included, and listed after the notes. Quill's own
+  check (`checked_names`) matched: the name had to be in the turn just
+  before the speaker's. It now may be in any of the three turns before,
+  all by others, with the speaker starting within 15 s of it
+  (`HANDOFF_TURNS`); the 15 s stays, so a name said 25 s before still
+  doesn't stand. Once a suggestion renames the label, owners written as
+  the name follow it (#113). Fixture: `review-presenters.json` (a host
+  introduces three presenters: Dana after "I think you're still on
+  mute", Lee after an aside, Sam after a 9 s pause). Haiku 5.5, 5 runs
+  each, names Quill suggested and action items with a name for owner:
+
+  | Prompt, check | Dana, Lee and Sam suggested | All 3 owners named |
+  |---|---|---|
+  | v9, old check (0.13.0) | 0 of 5 (Sam only, every run) | 4 of 5 |
+  | v9, new check | 4 of 5 (Dana only in one) | 4 of 5 |
+  | v10, new check | 5 of 5 | 5 of 5 |
+
+  The old check was what dropped Dana and Lee: each had an aside between
+  their introduction and their first words. The prompt makes it steady.
+  The misses left Lee's item "Unassigned" with "the hiring presenter" in
+  its note. No run named Speaker 6, who only answers the host thanking
+  Priya. About 170 more input tokens per request. Not yet compared on
+  real meetings.
+
 ## Daily summaries
 
 On the Meetings page, a day with two or more meetings that have notes gets
