@@ -564,8 +564,23 @@ decision someone might otherwise undo.
   all by others, with the speaker starting within 15 s of it
   (`HANDOFF_TURNS`); the 15 s stays, so a name said 25 s before still
   doesn't stand. Once a suggestion renames the label, owners written as
-  the name follow it (#113). Fixture: `review-presenters.json`. Not yet
-  run against a model.
+  the name follow it (#113). Fixture: `review-presenters.json` (a host
+  introduces three presenters: Dana after "I think you're still on
+  mute", Lee after an aside, Sam after a 9 s pause). Haiku 5.5, 5 runs
+  each, names Quill suggested and action items with a name for owner:
+
+  | Prompt, check | Dana, Lee and Sam suggested | All 3 owners named |
+  |---|---|---|
+  | v9, old check (0.13.0) | 0 of 5 (Sam only, every run) | 4 of 5 |
+  | v9, new check | 4 of 5 (Dana only in one) | 4 of 5 |
+  | v10, new check | 5 of 5 | 5 of 5 |
+
+  The old check was what dropped Dana and Lee: each had an aside between
+  their introduction and their first words. The prompt makes it steady.
+  The misses left Lee's item "Unassigned" with "the hiring presenter" in
+  its note. No run named Speaker 6, who only answers the host thanking
+  Priya. About 170 more input tokens per request. Not yet compared on
+  real meetings.
 
 ## Daily summaries
 
