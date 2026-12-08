@@ -15,7 +15,7 @@ import {
 } from "../api";
 import { conversation, type Line, talksDuring } from "../conversation";
 import { useElapsed } from "./RecordButton";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 import { WriteUpCard } from "./WriteUp";
 import { BackLink, Banner } from "./ui";
 import { ActionChecklist } from "./ActionItemsView";
@@ -70,9 +70,13 @@ function useStuck(ref: React.RefObject<HTMLElement | null>, ready: boolean) {
 }
 
 /**
- * A meeting's notes, with their Action items section as a checklist, ticked
- * here and on the Action items page alike. Notes whose items couldn't be
- * read (or that have none) show as written.
+ * A meeting's notes, laid out rather than printed: the TL;DR as the lede
+ * under the title, then each section on its own card. Short sections
+ * (decisions, action items, open questions, quotes) sit two to a row when
+ * there's room; the discussion, and any section Quill doesn't know, take
+ * the full width. The Action items card is a checklist, ticked here and on
+ * the Action items page alike, when its items could be read; otherwise it
+ * shows as written.
  */
 function Notes({
   markdown,
@@ -85,29 +89,101 @@ function Notes({
   onJump?: (ms: number) => void;
 }) {
   const items = useActionItems()?.filter((i) => i.meeting_id === meetingId) ?? [];
-  const parts = actionItemsSection(markdown);
-  if (!parts || items.length === 0) return <Markdown remarkPlugins={[remarkGfm]}>{markdown}</Markdown>;
+  const { lede, cards } = noteSections(markdown);
   return (
     <>
-      <Markdown remarkPlugins={[remarkGfm]}>{parts.before}</Markdown>
-      <h2>{parts.heading}</h2>
-      <ActionChecklist items={items} onJump={onJump} />
-      <Markdown remarkPlugins={[remarkGfm]}>{parts.after}</Markdown>
+      {lede && (
+        <div className="notes-lede">
+          <Markdown remarkPlugins={[remarkGfm]}>{lede}</Markdown>
+        </div>
+      )}
+      {cards.length > 0 && (
+        <div className="notes-grid">
+          {cards.map((c, i) => (
+            <section key={i} className={`notes-card ${c.kind}${c.wide ? " wide" : ""}`}>
+              <h2 className="notes-label">
+                <Icon name={c.icon} size={14} />
+                {c.label}
+              </h2>
+              {c.kind === "actions" && items.length > 0 ? (
+                <ActionChecklist items={items} onJump={onJump} />
+              ) : (
+                <Markdown remarkPlugins={[remarkGfm]}>{c.body}</Markdown>
+              )}
+            </section>
+          ))}
+        </div>
+      )}
     </>
   );
 }
 
-/** The notes before and after their "## Action items" section, and its heading. */
-function actionItemsSection(markdown: string): { before: string; heading: string; after: string } | null {
+type NoteKind = "decisions" | "actions" | "discussion" | "questions" | "quotes" | "other";
+
+interface NoteCard {
+  kind: NoteKind;
+  label: string;
+  icon: IconName;
+  body: string;
+  /** Takes the whole row. */
+  wide: boolean;
+}
+
+/** What each section of the notes is, by its heading, with its icon and
+ *  whether it's short enough to share a row. */
+const KINDS: { kind: NoteKind; test: RegExp; icon: IconName; half: boolean }[] = [
+  { kind: "decisions", test: /^decisions?\b/i, icon: "check", half: true },
+  { kind: "actions", test: /^action items\b/i, icon: "checklist", half: true },
+  { kind: "discussion", test: /^discussion\b/i, icon: "users", half: false },
+  { kind: "questions", test: /^(open questions|risks)\b/i, icon: "help", half: true },
+  { kind: "quotes", test: /quotes?\b/i, icon: "speaker", half: true },
+];
+
+/**
+ * The notes split at their "## " headings: the TL;DR (or, without one, what
+ * comes before the first heading) as the lede, and the rest as cards in
+ * order. A short card with no short neighbour to pair with takes the whole
+ * row, so no card sits alone in half of one.
+ */
+function noteSections(markdown: string): { lede: string; cards: NoteCard[] } {
   const lines = markdown.split("\n");
-  const start = lines.findIndex((l) => /^##\s+action items\b/i.test(l));
-  if (start < 0) return null;
-  const end = lines.findIndex((l, i) => i > start && l.startsWith("## "));
-  return {
-    before: lines.slice(0, start).join("\n"),
-    heading: lines[start].replace(/^##\s+/, "").trim(),
-    after: end < 0 ? "" : lines.slice(end).join("\n"),
-  };
+  const preamble: string[] = [];
+  const sections: { heading: string; body: string[] }[] = [];
+  for (const line of lines) {
+    const h2 = /^##\s+(.*)$/.exec(line);
+    if (h2) sections.push({ heading: h2[1].trim(), body: [] });
+    // The header already shows the title.
+    else if (sections.length === 0 && !/^#\s/.test(line)) preamble.push(line);
+    else if (sections.length > 0) sections[sections.length - 1].body.push(line);
+  }
+
+  let lede = preamble.join("\n").trim();
+  const tldr = sections.findIndex((s) => /^tl;?dr\b/i.test(s.heading));
+  if (tldr >= 0) {
+    lede = [lede, sections[tldr].body.join("\n").trim()].filter(Boolean).join("\n\n");
+    sections.splice(tldr, 1);
+  }
+
+  const cards: NoteCard[] = sections
+    .map((s) => {
+      const known = KINDS.find((k) => k.test.test(s.heading));
+      return {
+        kind: known?.kind ?? "other",
+        label: s.heading.replace(/\s+by topic$/i, "").replace(/\s*\/\s*/g, " & "),
+        icon: known?.icon ?? "sparkle",
+        body: s.body.join("\n").trim(),
+        wide: !known?.half,
+      };
+    })
+    .filter((c) => c.body.length > 0);
+
+  // Pair short cards in order; one left over takes the row.
+  for (let i = 0; i < cards.length; i++) {
+    if (cards[i].wide) continue;
+    if (i + 1 < cards.length && !cards[i + 1].wide) i++;
+    else cards[i].wide = true;
+  }
+  return { lede, cards };
 }
 
 export function MeetingView({

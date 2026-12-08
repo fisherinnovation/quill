@@ -4,12 +4,10 @@ import { api, clock, errorText, type RecordingState } from "../api";
 interface Props {
   state: RecordingState;
   onError: (message: string) => void;
-  /** Icon only (the collapsed sidebar), named by a tooltip. */
-  compact?: boolean;
 }
 
-/** Record / Stop with a live timer. */
-export function RecordButton({ state, onError, compact = false }: Props) {
+/** Record / Stop with a live timer, at the start of the toolbar. */
+export function RecordButton({ state, onError }: Props) {
   const [busy, setBusy] = useState(false);
   const elapsed = useElapsed(state);
 
@@ -25,25 +23,19 @@ export function RecordButton({ state, onError, compact = false }: Props) {
     }
   }
 
-  const label = state.recording
-    ? `Stop recording · ${state.paused ? "paused" : clock(elapsed)}`
-    : busy
-      ? "Starting…"
-      : "Record meeting";
+  const time = state.paused ? "Paused" : clock(elapsed);
   return (
     <button
       className={`record${state.recording ? " active" : ""}`}
       onClick={toggle}
       disabled={busy}
-      aria-label={compact ? label : undefined}
-      data-tooltip={compact ? label : undefined}
+      aria-label={state.recording ? `Stop recording · ${time}` : undefined}
     >
       {state.recording ? (
         <>
           <span className="stop-square" />
-          <span className="record-label">Stop recording</span>
-          <span className="spacer record-label" />
-          <span className="record-label">{state.paused ? "Paused" : clock(elapsed)}</span>
+          <span className="record-label">Stop</span>
+          <span className="record-time">{time}</span>
         </>
       ) : busy ? (
         <>

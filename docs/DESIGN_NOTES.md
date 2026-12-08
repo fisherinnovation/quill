@@ -1184,11 +1184,23 @@ On the Meetings page, a day with two or more meetings that have notes gets
 
 ## App layout
 
-- **The sidebar is navigation only** (Home, Meetings, Dictations, Settings,
-  and the record button). It used to list every meeting and
-  dictation, which grew without end and was more noise than use: meetings
-  are looked back on, dictations rarely. Each now has its own page, grouped
-  by day, with a back link from an opened item.
+- **A toolbar, not a sidebar.** One 56 px bar along the top of the
+  window, in the title bar on macOS (`Toolbar.tsx`): Record at the start,
+  the four pages (Home, Meetings, Action items, Dictations) as a centred
+  segmented control, then Search, Help and Settings. A sidebar with four
+  pages in it was mostly empty and made the app feel like a web page. The
+  tabs are deliberately large (34 px, 14 px labels): at first they were
+  sized like a Finder toolbar and read as tucked away. Status rides on the
+  tabs: a pulsing dot while recording or listening (red) or writing up and
+  typing (indigo), else the count of open action items. Narrower windows
+  fold Search to an icon (1100 px), stop centring the tabs on the window
+  (1020 px), then show icons with tooltips (940 px). On macOS the window
+  buttons sit at y 21 (`trafficLightPosition`) to centre on the bar, with
+  88 px kept clear for them. Its edge appears only once the page scrolls.
+- **Pages, not lists, for meetings and dictations.** The old sidebar
+  listed every meeting and dictation, which grew without end and was more
+  noise than use: meetings are looked back on, dictations rarely. Each has
+  its own page, grouped by day, with a back link from an opened item.
 - **Meeting tiles** on the Meetings page each carry the summary's first
   TL;DR point, who was there (dots in the transcript's speaker colours),
   length, action items and your share of the talking, over a faint
@@ -1220,13 +1232,6 @@ On the Meetings page, a day with two or more meetings that have notes gets
   the pulse line kept clear of the feather so they don't merge at 22 pt.
   On Windows it's the full-colour logo, since a black glyph disappears on
   a dark taskbar.
-- **Collapsing the sidebar** leaves icons only: 92 px on macOS, centred
-  under the window buttons (about 59 pt wide on macOS 26; at 78 px they
-  nearly touched the border), 60 px on Windows. Each icon is 40 px wide
-  like the record button and named by a tooltip that includes its status
-  ("Meetings · Recording"); badges become dots.
-  ⌘\ or Ctrl+\ toggles it. The choice is kept in the webview's
-  localStorage: a per-computer view preference, not a setting.
 - **Dictations page:** the hero has a waveform behind it (`VoiceWave.tsx`,
   a canvas) shaped by words per day over the last 30 days, mirrored like
   a voice's waveform. It breathes when idle, follows the mic level while
@@ -1243,13 +1248,17 @@ On the Meetings page, a day with two or more meetings that have notes gets
   ones. Below, this week's numbers count up (the same tiles as Dictations),
   and filters pick meetings with action items, new ones, ones needing
   attention, or with one of the up to three people met at least twice.
+  This week's numbers used to be four stat tiles under the hero, repeating
+  the headline; they're now one frosted line along the hero's foot ("This
+  week", a bar per day, meetings, your share of the talking, action
+  items), and search sits beside the page title.
 - **Dictation colours** say what happened to each one, one colour per
   outcome so they don't compete: not typed (left on the clipboard,
-  fuchsia, the one to act on) before corrected (grape) before tidied up
+  the indigo accent, the one to act on) before corrected (grape) before tidied up
   (sky); typed as spoken, the usual case, stays plain. The filter chips
   are the legend. App badges are neutral, so colour means only this.
   Questions, lists and dictations over 20 s get grey tags.
-- **Help** is a page in the app (sidebar, and Help → Quill Help on macOS),
+- **Help** is a page in the app (the toolbar, and Help → Quill Help on macOS),
   not a website: it works offline and can say "Settings → Dictation" for
   the settings the user actually has. Articles live in
   `app/src/help/content.ts` as Markdown, with platform wording swapped in
@@ -1259,18 +1268,18 @@ On the Meetings page, a day with two or more meetings that have notes gets
   highest. A table of contents follows the reading.
 - **Insights are part of Home**, not a page of their own, beside or under
   the meetings. Two pages of numbers about the same use were one too many.
-- **Home's quill:** the mark's feather as a fine outline (fuchsia to
-  grape), large and faint, cropped by the top right of Home and fading out
-  before the content. It replaced a wordmark (the quill beside "Quill" in
-  a serif, with a signature line), which looked dated at the top of the
-  page.
+- **No art on Home.** A large, faint outline of the logo's feather sat in
+  Home's top right; it replaced a wordmark that looked dated. It went in
+  the theme refresh: decoration behind the page competed with the glass
+  and the wash. Home's title is the day's sentence.
 - **Two columns on Home** once the main area is 900 px wide (the default
   window is): meetings on the left, usage on the right. Narrower, or with
   no usage yet, one column.
-- **Background wash:** the main area has a faint gradient of the palette
-  (fuchsia from the top right, sky or grape from the top left), the one
-  exception to flat colours: a plain sheet looked flat in both themes. It
-  stays put while pages scroll. The meeting page's sticky header spans the
+- **Background wash:** the whole window, toolbar included, has a faint
+  wash of the palette (`--bg-wash`: indigo from the top left, sky from the
+  top right, grape and a little fuchsia at the foot), the one exception
+  to flat colours: a plain sheet looked flat in both themes. It stays put
+  while pages scroll. The meeting page's sticky header spans the
   whole content area (container units) and is see-through, so it doesn't
   sit on the wash as a box.
 - **See-through boxes:** cards, the latest notes and meeting tiles have a
@@ -1284,12 +1293,38 @@ On the Meetings page, a day with two or more meetings that have notes gets
   latest meeting's TL;DR and action items (read from the summary's
   `## TL;DR` and `## Action items`) as the page's only card, then the
   meetings before it as a plain list, then usage as one line of facts and
-  unboxed details. Record lives in the sidebar, not in a second button on
+  unboxed details. Record lives in the toolbar, not in a second button on
   Home. Keep it that way: hierarchy from type and space, not more boxes.
 - **Settings has tabs** (General, Meetings, Dictation, Models, Storage), so
   dictation's settings could move there from the Dictations page without
   making one endless page. The Dictations page keeps what isn't a setting:
   whether dictation is ready, the history, and fixes waiting for an OK.
+- **Colour has jobs.** Indigo (`--accent`) is for anything you act on:
+  buttons, links, focus, the selected tab, amounts in charts. Fuchsia-red
+  (`--red`) means only recording, live or listening, and stays the logo's
+  colour. Before, fuchsia was both the brand and every button, so a
+  recording didn't stand out. Destructive buttons are red words on an
+  ordinary button, as on macOS, not a red fill.
+- **Glass and soft edges.** The window is one wash of colour; cards are
+  faint frosted glass (`--bg-panel` is 28% white in light), with a light
+  rim and almost no shadow. They were "hard hitting" at 60–70% and were
+  softened twice. Buttons are push buttons: a raised face with a 0.5 px
+  edge and soft shadow (`--btn-bg`, `--btn-edge`) instead of an outline;
+  the primary one is indigo lit from above. Only plain buttons and
+  `.primary`, `.danger` and `.icon-btn` take this (`button:where(...)`),
+  so tabs, chips and rows built from `<button>` keep their own look.
+- **One chart language.** Charts had drifted into different colours and
+  shapes. Now amounts are one softened indigo (`--chart`), with the
+  latest bar in full accent (`--chart-now`); tracks are `--chart-track`;
+  horizontal bars are 6 px with round ends; segments have 2 px gaps.
+  People keep one colour everywhere: you in sky (`--me`), then
+  `--spk-1..8` (green, violet, amber, teal, orchid, coral, blue, rose).
+  That order was searched in OKLCH and checked with the dataviz palette
+  validator: every adjacent pair passes the colour-blind check (ΔE ≥ 8)
+  in light and dark, each theme with its own steps, and the first four
+  pass against each other too. Parts of a whole (storage) use an indigo
+  ramp (`--ramp-1..5`) stepped in lightness, dark to light in light mode
+  and light to dark in dark mode.
 - **Theme:** System (the default: follows the OS, live), Light or Dark,
   under Settings → General. Each window's page sets `data-theme` from the
   setting before its first render, so there's no flash of the OS theme,
@@ -1770,7 +1805,7 @@ keyword search rather than replacing it (`quill_core::semantic`).
 
 ## Search everything
 
-One search window (Ctrl+K / ⌘K, the sidebar's Search, or the Meetings
+One search window (Ctrl+K / ⌘K, the toolbar's Search, or the Meetings
 page's search box, which opens it narrowed to meetings) looks through
 meeting titles, transcripts, each meeting's latest notes, action items and
 dictation history (`quill_core::search`, `SearchPalette.tsx`). It replaced

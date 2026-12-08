@@ -10,12 +10,13 @@ export type WavePhase = "idle" | "listening" | "processing" | "off";
 
 const BAR = 3;
 const GAP = 3;
-// The palette: fuchsia, grape, sky (the same in both themes; the canvas's
-// opacity comes from CSS).
-// The fuchsia starts where the text's fade ends, so it shows.
+// The palette: indigo, grape, sky (the same in both themes; the canvas's
+// opacity comes from CSS). Not fuchsia: that means recording, and the
+// listening pill says so already.
+// The indigo starts where the text's fade ends, so it shows.
 const STOPS: [number, string][] = [
-  [0, "#ff1053"],
-  [0.35, "#ff1053"],
+  [0, "#5b5bd6"],
+  [0.35, "#5b5bd6"],
   [0.68, "#6c6ea0"],
   [1, "#66c7f4"],
 ];

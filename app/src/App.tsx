@@ -11,11 +11,11 @@ import {
   type SearchScope,
 } from "./api";
 import { SearchPalette } from "./components/SearchPalette";
-import { type Section, Sidebar } from "./components/Sidebar";
 import { MeetingView } from "./components/MeetingView";
 import { MeetingsView } from "./components/MeetingsView";
 import { type SettingsTab, SettingsView } from "./components/SettingsView";
 import { RecordButton } from "./components/RecordButton";
+import { type Section, Toolbar } from "./components/Toolbar";
 import { Onboarding } from "./components/Onboarding";
 import { DictationsView } from "./components/DictationsView";
 import { HelpView } from "./components/HelpView";
@@ -44,18 +44,7 @@ type View =
 /** How long a finished write-up's outcome shows on its meeting. */
 const WRITTEN_SHOWN_MS = 15 * 60_000;
 
-/** Where the sidebar's collapsed state is remembered, on this computer. */
-const COLLAPSED_KEY = "quill.sidebarCollapsed";
-
-function readCollapsed(): boolean {
-  try {
-    return localStorage.getItem(COLLAPSED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-/** The sidebar item a view belongs to. */
+/** The toolbar page a view belongs to. */
 function section(view: View): Section {
   switch (view.kind) {
     case "meeting":
@@ -73,7 +62,7 @@ export function App() {
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const actionItems = useActionItems();
   const [view, setView] = useState<View>({ kind: "home" });
-  /** Search's scope while it's open (Ctrl+K / ⌘K, or the sidebar). */
+  /** Search's scope while it's open (Ctrl+K / ⌘K, or the toolbar). */
   const [searching, setSearching] = useState<SearchScope | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [recording, setRecording] = useState<RecordingState>({
@@ -93,7 +82,8 @@ export function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   // Bumped when a meeting's data changes on the Rust side, so views refetch.
   const [version, setVersion] = useState(0);
-  const [collapsed, setCollapsed] = useState(readCollapsed);
+  // The page is scrolled: the toolbar shows an edge over it.
+  const [scrolled, setScrolled] = useState(false);
   // null until settings load; false shows the first-run screen.
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
 
@@ -196,23 +186,8 @@ export function App() {
     }
   }, [view]);
 
-  // Collapse or expand the sidebar: ⌘\ (Ctrl+\ on Windows), remembered.
-  const toggleSidebar = useCallback(() => {
-    setCollapsed((was) => {
-      try {
-        localStorage.setItem(COLLAPSED_KEY, was ? "0" : "1");
-      } catch {
-        // Not remembered, but still toggled.
-      }
-      return !was;
-    });
-  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === "\\") {
-        e.preventDefault();
-        toggleSidebar();
-      }
       if ((isMac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === "k" || e.key === "K")) {
         e.preventDefault();
         setSearching((open) => (open === null ? "all" : open));
@@ -220,24 +195,22 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggleSidebar]);
+  }, []);
 
   if (onboarded === null) return null;
   if (!onboarded) return <Onboarding onDone={() => setOnboarded(true)} />;
 
   return (
-    <div className={`app${collapsed ? " sidebar-collapsed" : ""}`}>
-      <Sidebar
+    <div className={`app${scrolled ? " scrolled" : ""}`}>
+      <Toolbar
         current={section(view)}
         onNavigate={(kind) => setView({ kind })}
         recording={recording.recording}
         working={Object.values(progress).filter((p) => p.stage !== "done" && p.stage !== "failed").length}
         dictation={dictation.phase}
         openActions={actionItems?.filter((i) => i.mine && !i.done_at).length ?? 0}
-        collapsed={collapsed}
-        onToggle={toggleSidebar}
         onSearch={() => setSearching("all")}
-        header={<RecordButton state={recording} onError={setError} compact={collapsed} />}
+        start={<RecordButton state={recording} onError={setError} />}
       />
       {searching !== null && (
         <SearchPalette
@@ -253,7 +226,6 @@ export function App() {
         />
       )}
       <main className="main">
-        <div className="drag" data-tauri-drag-region />
         {error && (
           <div className="app-error">
             <Banner
@@ -269,7 +241,7 @@ export function App() {
             </Banner>
           </div>
         )}
-        <div className="main-scroll">
+        <div className="main-scroll" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
           {view.kind === "meeting" && (
             <MeetingView
               // A search can open another moment in the meeting already open.
