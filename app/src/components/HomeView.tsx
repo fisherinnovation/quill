@@ -13,7 +13,7 @@ import {
   type Progress,
   type RecordingState,
 } from "../api";
-import { FEATHER, Icon } from "./Icon";
+import { Icon } from "./Icon";
 import { writeUpFraction, writeUpStatus } from "./WriteUp";
 import { ActionChecklist } from "./ActionItemsView";
 import { useActionItems } from "../actionItems";
@@ -78,16 +78,6 @@ export function HomeView({
 
   return (
     <div className="home-backdrop">
-      {/* The quill in outline, large and faint behind the top of the page. */}
-      <svg className="home-art" viewBox="300 220 480 560" aria-hidden>
-        <defs>
-          <linearGradient id="home-art-fill" x1="1" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="var(--fuchsia)" />
-            <stop offset="1" stopColor="var(--grape)" />
-          </linearGradient>
-        </defs>
-        <path d={FEATHER} fill="none" stroke="url(#home-art-fill)" strokeWidth={1.25} vectorEffect="non-scaling-stroke" />
-      </svg>
       <div className={`page home${used ? " home-wide" : ""}`}>
         <header className="home-head">
           <p className="home-date">{now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</p>

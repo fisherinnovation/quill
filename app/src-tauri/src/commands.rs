@@ -56,7 +56,7 @@ pub async fn meeting_overviews(
     blocking(move || Ok(app.state::<AppState>().library.overviews()?)).await
 }
 
-/// Every meeting's action items, for the Action items page, the sidebar's
+/// Every meeting's action items, for the Action items page, the toolbar's
 /// count and the checkboxes in a meeting's notes.
 #[tauri::command]
 pub async fn action_items(app: AppHandle) -> CommandResult<Vec<quill_core::library::ActionItem>> {

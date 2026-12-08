@@ -74,18 +74,18 @@ Choose models in **Settings → Models**. See [Summary and clean-up models](#llm
       {
         id: "getting-around",
         title: "Finding your way around",
-        keywords: "navigation sidebar collapse pages menu",
-        body: `The sidebar leads to:
+        keywords: "navigation toolbar sidebar pages menu tabs",
+        body: `The toolbar across the top of the window has everything:
 
-- **Search** (or \`key:${MOD}\` \`key:K\` from anywhere): everything you've recorded and dictated. See [Searching everything](#search).
-- **Home**: your day at a glance, the notes from your latest meeting, recent meetings and your usage numbers.
-- **Meetings**: every meeting, by day.
-- **Action items**: what your meetings agreed needs doing, gathered from their notes to tick off. The number beside it is how many of yours are open.
-- **Dictations**: whether dictation is ready, your dictation numbers, and what you've dictated.
-- **Help**: this page.
-- **Settings**: tabs for General, Meetings, Dictation, Models and Storage.
+- **Record meeting**, at the left. While recording it reads **Stop**, with the time.
+- The pages, in the middle:
+  - **Home**: your day at a glance, the notes from your latest meeting, recent meetings and your usage numbers.
+  - **Meetings**: every meeting, by day. A red dot on it means a meeting is being recorded; a pulsing dot in the accent colour, that one is being written up.
+  - **Action items**: what your meetings agreed needs doing, gathered from their notes to tick off. The number beside it is how many of yours are open.
+  - **Dictations**: whether dictation is ready, your dictation numbers, and what you've dictated. A red dot shows while you dictate.
+- At the right, **Search** (or \`key:${MOD}\` \`key:K\` from anywhere): everything you've recorded and dictated (see [Searching everything](#search)). Then **Help** (this page) and **Settings** (tabs for General, Meetings, Dictation, AI assistants, Models and Storage).
 
-Collapse the sidebar to icons with the button at its foot or \`key:${MOD}\` \`key:\\\`; hover an icon to see its name. **Record meeting** stays at the top either way.
+In a narrow window the pages show as icons; hover one to see its name.
 
 Closing the window doesn't quit Quill: it keeps running from the ${TRAY}, so a recording is never cut off and the dictation shortcut keeps working. To bring the window back, ${isMac ? "click Quill in the Dock, press `key:⌘` `key:0`, or choose" : "choose"} **Open Quill** from that icon's menu. Quit from the same menu.`,
       },
@@ -93,7 +93,7 @@ Closing the window doesn't quit Quill: it keeps running from the ${TRAY}, so a r
         id: "search",
         title: "Searching everything",
         keywords: "search find look up meaning semantic related similar command palette ctrl k cmd k transcripts notes dictations",
-        body: `**Search** at the top of the sidebar, or \`key:${MOD}\` \`key:K\` from anywhere, looks through everything at once:
+        body: `**Search** at the right of the toolbar, or \`key:${MOD}\` \`key:K\` from anywhere, looks through everything at once:
 
 - **Meetings**: their titles, and what was said in every transcript. A moment opens the meeting there.
 - **Notes**: each meeting's latest notes, point by point (the TL;DR, each decision, topic and open question).
@@ -115,11 +115,11 @@ A few of each kind show at first; **Show all** or the chips at the top narrow it
         id: "record-meeting",
         title: "Recording a meeting",
         keywords: "start stop record call zoom meet teams",
-        body: `Click **Record meeting** at the top of the sidebar when the call starts, or choose **Start Recording** from the ${TRAY}. Click it again (it reads **Stop recording** while recording) when the call ends.
+        body: `Click **Record meeting** at the left of the toolbar when the call starts, or choose **Start Recording** from the ${TRAY}. Click it again (it reads **Stop**, with the time, while recording) when the call ends.
 
 Quill records two tracks: your microphone, labelled **You**, and the computer's sound, which is everyone else. Because they're separate, your words are never mixed up with anyone else's, even when you talk over each other.
 
-While recording, Home shows the meeting at the top with its timer, and the sidebar's Meetings item shows **Recording**.`,
+While recording, Home shows the meeting at the top with its timer, and **Meetings** in the toolbar shows a red dot.`,
       },
       {
         id: "pause",
@@ -172,7 +172,7 @@ Live notes are a rough draft made as you go. The full transcript and notes are s
 4. **Writes the notes**, if **Summarize automatically** is on. Health, family and other private matters stay out, about anyone: if someone's away, the notes say so and what it holds up, not why. Periods said relative to the meeting get their year from its date: in a November call, "H1 next year" and "in Q1" are next year's. When someone was handed the floor by name ("over to you, Dana", or a host introducing each presenter, even if someone says "you're on mute" first) or said who they are, the notes name them, as owners of their action items too, and the transcript suggests that name for their speaker.
 5. **Compacts the audio** to about 70 MB per hour.
 
-You can watch it happen. The meeting shows each step as it goes, with how far it's got, roughly how long is left, and the lines it's hearing as they're transcribed. Home shows it at the top, the meeting's tile has a progress bar, and the sidebar says **Writing up**. You can keep using your computer, and dictate, while it runs. Telling speakers apart adds about two minutes per hour of audio.
+You can watch it happen. The meeting shows each step as it goes, with how far it's got, roughly how long is left, and the lines it's hearing as they're transcribed. Home shows it at the top, the meeting's tile has a progress bar, and **Meetings** in the toolbar shows a pulsing dot. You can keep using your computer, and dictate, while it runs. Telling speakers apart adds about two minutes per hour of audio.
 
 When it's done, the meeting says what came out (people, action items, decisions, words, and how long it took) and the notes rise into view. See [When your notes are ready](#notes-ready).`,
       },
@@ -210,7 +210,7 @@ If something stops the write-up, the step that failed is marked and the reason g
         id: "meetings-page",
         title: "The Meetings page and search",
         keywords: "list library find search transcripts filters daily summary day digest",
-        body: `At the top, **Meetings** shows what's happening (ready to record, recording, or writing up) over a weave of your recent conversations, each a ribbon of who was talking. Below it are this week's numbers: meetings, time on calls (with the last seven days), how much of the talking was you, and action items.
+        body: `At the top, **Meetings** shows what's happening (ready to record, recording, or writing up) over a weave of your recent conversations, each a ribbon of who was talking. Along its foot is this week in a line: meetings, time on calls (with small bars for the last seven days), how much of the talking was you, and action items. Search sits beside the page title.
 
 **Meetings** lists every meeting by day. Each shows the first point of its notes, who was there, its length, its action items and how much you spoke, over a faint picture of the conversation's back and forth.
 
@@ -239,7 +239,7 @@ If notes weren't written (no model set up, or **Summarize automatically** is off
         id: "action-items",
         title: "Action items",
         keywords: "action items tasks to-do todo follow up due overdue done tick checklist waiting on",
-        body: `**Action items** in the sidebar gathers the action items from every meeting's notes in one list, so they don't stay buried in the notes.
+        body: `**Action items** in the toolbar gathers the action items from every meeting's notes in one list, so they don't stay buried in the notes.
 
 - **Yours** come first, most pressing at the top: overdue, then due soonest, then those with no date.
 - **Waiting on others** lists what other people agreed to do, by person, for following up.
@@ -682,7 +682,6 @@ Your own voice missing? Check **Microphone** permission the same way, and that t
 | \`key:${ALT}\` \`key:Space\` (hold or tap)${isMac ? ", or `key:fn`" : ""} | Dictate (change it in Settings → Dictation) |
 | \`key:Esc\` | Cancel dictation |
 | \`key:${MOD}\` \`key:K\` | Search everything (\`key:Esc\` closes it) |
-| \`key:${MOD}\` \`key:\\\` | Collapse or expand the sidebar |
 ${isMac ? "| \`key:⌘\` \`key:,\` | Open Settings |\n| \`key:⌘\` \`key:0\` | Bring back Quill's window after closing it |\n" : ""}| \`key:${MOD}\` \`key:Enter\` | Save a corrected dictation |
 | \`key:${MOD}\` \`key:F\` or \`key:/\` | Search Help (on this page) |`,
       },

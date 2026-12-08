@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { type ActionItem, api, events } from "./api";
 
 /**
- * Every meeting's action items, shared by the sidebar's count, the Action
+ * Every meeting's action items, shared by the toolbar's count, the Action
  * items page and the checkboxes in a meeting's notes, so a tick shows
  * everywhere at once.
  */

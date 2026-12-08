@@ -14,7 +14,7 @@ import {
 } from "../api";
 import { ConversationWeave } from "./ConversationWeave";
 import { DaySummary, localDay } from "./DailySummary";
-import { Icon, type IconName, Logo } from "./Icon";
+import { Icon, Logo } from "./Icon";
 import { duration } from "./Insights";
 import { useElapsed } from "./RecordButton";
 import { SEARCH_SHORTCUT } from "./SearchPalette";
@@ -130,39 +130,32 @@ export function MeetingsView({
 
   return (
     <div className="page meetings">
-      <header className="page-head">
+      <header className="page-head meetings-head">
         <div>
           <h1 className="page-title">Meetings</h1>
-          <p className="page-subtitle">
-            {meetings.length === 0
-              ? "Recorded calls, with their notes and transcripts."
-              : `${meetings.length} ${meetings.length === 1 ? "meeting" : "meetings"}`}
-          </p>
+          {meetings.length === 0 && <p className="page-subtitle">Recorded calls, with their notes and transcripts.</p>}
         </div>
+        {meetings.length > 0 && (
+          // Looks like a search box; opens search, narrowed to meetings.
+          <button className="search search-opener head-search" onClick={onSearch}>
+            <Icon name="search" size={14} />
+            <span>Search meetings</span>
+            <kbd>{SEARCH_SHORTCUT}</kbd>
+          </button>
+        )}
       </header>
 
       {meetings.length > 0 && (
-        <>
-          <Hero
-            recording={recording}
-            meeting={meetings.find((m) => m.id === recordingId)}
-            writing={writing}
-            progress={writing ? progress[writing.id] : undefined}
-            insights={insights}
-            recent={recent}
-            onOpen={onSelect}
-          />
-          {insights && <WeekNumbers insights={insights} actions={actionsThisWeek} />}
-        </>
-      )}
-
-      {meetings.length > 0 && (
-        // Looks like a search box; opens search, narrowed to meetings.
-        <button className="search page-search search-opener" onClick={onSearch}>
-          <Icon name="search" size={14} />
-          <span>Search meetings</span>
-          <kbd>{SEARCH_SHORTCUT}</kbd>
-        </button>
+        <Hero
+          recording={recording}
+          meeting={meetings.find((m) => m.id === recordingId)}
+          writing={writing}
+          progress={writing ? progress[writing.id] : undefined}
+          insights={insights}
+          actions={actionsThisWeek}
+          recent={recent}
+          onOpen={onSelect}
+        />
       )}
 
       {meetings.length === 0 ? (
@@ -274,8 +267,8 @@ function MeetingTile({
 }
 
 /**
- * The top of the page: what's happening (ready, recording, writing up),
- * this week in a line, over a weave of recent conversations.
+ * The top of the page: what's happening (ready, recording, writing up) over
+ * a weave of recent conversations, with this week's numbers along its foot.
  */
 function Hero({
   recording,
@@ -283,6 +276,7 @@ function Hero({
   writing,
   progress,
   insights,
+  actions,
   recent,
   onOpen,
 }: {
@@ -293,6 +287,8 @@ function Hero({
   writing?: Meeting;
   progress?: Progress;
   insights: Insights | null;
+  /** Action items from this week's meetings. */
+  actions: number;
   recent: MeetingOverview[];
   onOpen: (id: string) => void;
 }) {
@@ -300,7 +296,6 @@ function Hero({
   const [error, setError] = useState<string | null>(null);
   const phase = recording.recording ? "recording" : writing ? "writing" : "idle";
   const m = insights?.meetings;
-  const share = m?.my_talk_share != null ? Math.round(m.my_talk_share * 100) : null;
 
   async function record() {
     try {
@@ -337,9 +332,7 @@ function Hero({
             ? "Stop when the call ends, and the notes follow."
             : phase === "writing"
               ? "Turning the call into a transcript and notes."
-              : m && m.count_last_7_days > 0
-                ? `${m.count_last_7_days} ${m.count_last_7_days === 1 ? "meeting" : "meetings"} this week${share !== null ? `, and ${share}% of the talking was you` : ""}.`
-                : isMac
+              : isMac
                   ? "Record when a call starts, or let Quill offer when it notices one."
                   : "Record when a call starts, from here or the tray icon."}
         </p>
@@ -354,58 +347,48 @@ function Hero({
         )}
         {error && <p className="error-text small">{error}</p>}
       </div>
+      {insights && insights.meetings.count_last_7_days > 0 && (
+        // Idle, the title already gives the hours.
+        <WeekNumbers insights={insights} actions={actions} hours={phase !== "idle"} />
+      )}
     </div>
   );
 }
 
-/** This week's numbers, counting up once. */
-function WeekNumbers({ insights, actions }: { insights: Insights; actions: number }) {
+/**
+ * This week in a line along the hero's foot, counting up once, beside
+ * small bars of the week's time on calls by day.
+ */
+function WeekNumbers({ insights, actions, hours }: { insights: Insights; actions: number; hours: boolean }) {
   const m = insights.meetings;
   const progress = useCountUp();
   const week = insights.days.slice(-7);
   const busiest = Math.max(1, ...week.map((d) => d.meeting_ms));
-  const stats: { icon: IconName; value: number; format: (v: number) => string; label: string; chart?: boolean }[] = [
+  const figures: { value: string; label: string }[] = [
     {
-      icon: "users",
-      value: m.count_last_7_days,
-      format: (v) => String(Math.round(v)),
-      label: "meetings this week",
+      value: String(Math.round(m.count_last_7_days * progress)),
+      label: m.count_last_7_days === 1 ? "meeting" : "meetings",
     },
-    {
-      icon: "clock",
-      value: m.ms_last_7_days,
-      format: (v) => duration(v),
-      label: "on calls this week",
-      chart: true,
-    },
-    {
-      icon: "mic",
-      value: (m.my_talk_share ?? 0) * 100,
-      format: (v) => (m.my_talk_share != null ? `${Math.round(v)}%` : "–"),
-      label: "of the talking is you",
-    },
-    {
-      icon: "check",
-      value: actions,
-      format: (v) => String(Math.round(v)),
-      label: "action items this week",
-    },
+    ...(hours ? [{ value: duration(m.ms_last_7_days * progress), label: "on calls" }] : []),
+    ...(m.my_talk_share != null
+      ? [{ value: `${Math.round(m.my_talk_share * 100 * progress)}%`, label: "of the talking was you" }]
+      : []),
+    { value: String(Math.round(actions * progress)), label: actions === 1 ? "action item" : "action items" },
   ];
   return (
-    <div className="stat-tiles">
-      {stats.map((s) => (
-        <div className="stat-tile" key={s.label}>
-          <Icon name={s.icon} size={15} />
-          <strong>{s.format(s.value * progress)}</strong>
-          <span>{s.label}</span>
-          {s.chart && (
-            <span className="stat-spark" aria-hidden>
-              {week.map((d) => (
-                <i key={d.date} style={{ height: `${Math.max(8, (d.meeting_ms / busiest) * 100) * progress}%` }} />
-              ))}
-            </span>
-          )}
-        </div>
+    <div className="hero-week">
+      <span className="hero-week-label">
+        This week
+        <span className="hero-week-bars" title="Time on calls, each of the last 7 days" aria-hidden>
+          {week.map((d) => (
+            <i key={d.date} style={{ height: `${Math.max(10, (d.meeting_ms / busiest) * 100) * progress}%` }} />
+          ))}
+        </span>
+      </span>
+      {figures.map((f) => (
+        <span className="hero-week-fig" key={f.label}>
+          <strong>{f.value}</strong> {f.label}
+        </span>
       ))}
     </div>
   );
