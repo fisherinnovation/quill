@@ -204,8 +204,6 @@ function ActionRow({
   onToggle: () => void;
   onOpenMeeting?: (id: string) => void;
 }) {
-  const state = dueState(item, now);
-  const due = dueLabel(item, now);
   const started = new Date(item.meeting_started_at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   return (
     <li className={`action-row${item.done_at ? " done" : ""}`}>
@@ -216,11 +214,7 @@ function ActionRow({
         </span>
         {item.note && <span className="action-note">{item.note}</span>}
         <span className="item-meta">
-          {due && (
-            <span className={`due-chip${state ? ` ${state}` : ""}`} title={item.due_text ?? undefined}>
-              {state === "overdue" ? `Overdue · ${due}` : due}
-            </span>
-          )}
+          <Due item={item} now={now} />
           {item.done_at && (
             <span>
               Done {new Date(item.done_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
@@ -234,6 +228,30 @@ function ActionRow({
         </span>
       </div>
     </li>
+  );
+}
+
+/**
+ * When an item is due: a small calendar leaf with the day of the month, then
+ * "Today", "Thursday" or "Oct 30", coloured by how pressing it is. Words with
+ * no date to them ("next sprint") show with a clock instead of the leaf.
+ */
+function Due({ item, now }: { item: ActionItem; now: string }) {
+  const label = dueLabel(item, now);
+  if (!label) return null;
+  const state = item.done_at ? "done" : dueState(item, now);
+  const day = item.due_date ? Number(item.due_date.slice(8, 10)) : null;
+  return (
+    <span className={`due${state ? ` ${state}` : ""}`} title={item.due_text ?? undefined}>
+      {day !== null ? (
+        <span className="due-leaf" aria-hidden>
+          {day}
+        </span>
+      ) : (
+        <Icon name="clock" size={12} />
+      )}
+      {state === "overdue" ? `Overdue · ${label}` : label}
+    </span>
   );
 }
 
@@ -281,7 +299,6 @@ export function ActionChecklist({
     <>
       <ul className="action-checklist">
         {items.map((item) => {
-          const state = dueState(item, now);
           const due = dueLabel(item, now);
           return (
             <li key={item.id} className={`action-row${item.done_at ? " done" : ""}`}>
@@ -301,13 +318,9 @@ export function ActionChecklist({
                 {item.note && <span className="action-note">{item.note}</span>}
                 {(due || !item.committed || (onJump && item.source_ms !== null)) && (
                   <span className="item-meta">
-                    {due && (
-                      <span className={`due-chip${state ? ` ${state}` : ""}`} title={item.due_text ?? undefined}>
-                        {state === "overdue" ? `Overdue · ${due}` : due}
-                      </span>
-                    )}
+                    <Due item={item} now={now} />
                     {!item.committed && (
-                      <span className="due-chip" title="Suggested in the meeting, but nobody took it on">
+                      <span className="suggested" title="Suggested in the meeting, but nobody took it on">
                         Suggested
                       </span>
                     )}

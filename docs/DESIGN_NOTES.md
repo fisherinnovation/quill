@@ -1313,12 +1313,21 @@ On the Meetings page, a day with two or more meetings that have notes gets
   the primary one is indigo lit from above. Only plain buttons and
   `.primary`, `.danger` and `.icon-btn` take this (`button:where(...)`),
   so tabs, chips and rows built from `<button>` keep their own look.
+- **Due dates are a calendar leaf, not a pill.** Rows of amber and red
+  pills ("Tomorrow", "Overdue · Dec 9") read as generated UI. A due date
+  is now a 15 px calendar leaf with the day of the month, then the day in
+  words, in the meta line's type: a solid red leaf when overdue, solid
+  indigo today, dark text within three days, grey after. The leaf adds
+  the date that "Sunday" alone leaves out. Words with no date show with a
+  clock; "Suggested" is quiet italics.
 - **One chart language.** Charts had drifted into different colours and
   shapes. Now amounts are one softened indigo (`--chart`), with the
   latest bar in full accent (`--chart-now`); tracks are `--chart-track`;
   horizontal bars are 6 px with round ends; segments have 2 px gaps.
   People keep one colour everywhere: you in sky (`--me`), then
   `--spk-1..8` (green, violet, amber, teal, orchid, coral, blue, rose).
+  Home's talking bar is the exception: it's a share among Home's other
+  amounts, so "you" is `--chart` there, beside the other bars, not sky.
   That order was searched in OKLCH and checked with the dataviz palette
   validator: every adjacent pair passes the colour-blind check (ΔE ≥ 8)
   in light and dark, each theme with its own steps, and the first four

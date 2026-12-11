@@ -3980,7 +3980,7 @@ html.indicator-window #root {
 }
 
 .talk-bar .me {
-  background: var(--me);
+  background: var(--chart);
 }
 
 .talk-bar .others {
@@ -3992,7 +3992,7 @@ html.indicator-window #root {
 }
 
 .legend.me {
-  color: var(--sky-text);
+  color: var(--text);
 }
 
 .legend.others {
@@ -6586,30 +6586,73 @@ html.indicator-window #root {
   font-variant-numeric: tabular-nums;
 }
 
-.due-chip {
-  padding: 0 7px;
-  border-radius: 999px;
-  background: var(--bg-hover);
+/* When an item is due: a calendar leaf with the day of the month, then the
+   day in words, coloured by how pressing it is, as Calendar and Reminders
+   mark dates. No pill behind it, so the meta line stays text. Overdue and
+   today get a solid leaf; soon is dark text, later grey. */
+.due {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: var(--text-2);
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 18px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
 }
 
-.due-chip.overdue {
-  background: var(--red-soft);
-  color: var(--red);
+.due-leaf {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 15px;
+  height: 15px;
+  padding-top: 3px;
+  border-radius: 4px;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  background:
+    linear-gradient(currentColor 0 0) top / 100% 3.5px no-repeat,
+    color-mix(in srgb, currentColor 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 32%, transparent);
 }
 
-.due-chip.today,
-.due-chip.soon {
-  background: var(--amber-soft);
-  color: var(--amber);
+.due.soon {
+  color: var(--text);
 }
 
-.action-row.done .due-chip {
-  background: var(--bg-hover);
+.due.today {
+  color: var(--accent-text);
+}
+
+.due.overdue {
+  color: var(--red-text);
+}
+
+.due.today .due-leaf,
+.due.overdue .due-leaf {
+  color: #fff;
+  background:
+    linear-gradient(rgb(0 0 0 / 0.16) 0 0) top / 100% 3.5px no-repeat,
+    var(--accent);
+  box-shadow: none;
+}
+
+.due.overdue .due-leaf {
+  background:
+    linear-gradient(rgb(0 0 0 / 0.16) 0 0) top / 100% 3.5px no-repeat,
+    var(--red);
+}
+
+.due.done {
   color: var(--text-3);
+  font-weight: 500;
+}
+
+/* An item someone suggested but nobody took on. */
+.suggested {
+  color: var(--text-3);
+  font-style: italic;
 }
 
 .action-meeting {
